@@ -22,6 +22,7 @@ import (
 
 	"nimbleterminal.dev/nebula"
 	"nimbleterminal.dev/nebula-apps/llm"
+	"nimbleterminal.dev/nebula-apps/svgpad/app"
 	"nimbleterminal.dev/nebula-apps/svgpad/nodes"
 	"nimbleterminal.dev/nebula-apps/svgpad/presets"
 	"nimbleterminal.dev/nebula-apps/svgpad/svgdoc"
@@ -63,6 +64,7 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 	gpuBackendStr := fs.String("gpu-backend", "auto", "GPU backend when --cap gpu is granted: auto, wgpu, or software")
 
 	fps := fs.Float64("fps", nebula.DefaultFPS, "Frame clock frequency in Hz")
+	startStudio := fs.Bool("studio", false, "Start directly in the Nebula Studio node-graph patchbay (Ctrl+G toggles anytime)")
 	modeStr := fs.String("mode", "vector", "Studio canvas render mode: vector (Kitty/half-block) or grid")
 	layoutStr := fs.String("layout", "split", "Initial Studio layout: split, graph, or output")
 	showInspector := fs.Bool("inspector", true, "Open the right-hand node inspector panel in Studio")
@@ -201,6 +203,7 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 		libDirs:       *libFlags,
 		policy:        policy,
 		fps:           *fps,
+		startStudio:   *startStudio,
 		modeStr:       *modeStr,
 		layoutStr:     *layoutStr,
 		showInspector: *showInspector,
@@ -450,6 +453,7 @@ type studioRunArgs struct {
 	libDirs       []string
 	policy        nebula.Policy
 	fps           float64
+	startStudio   bool
 	modeStr       string
 	layoutStr     string
 	showInspector bool
@@ -526,7 +530,17 @@ func runStudio(ctx context.Context, a studioRunArgs) int {
 	}
 	configureStudioStartupUX(st)
 
-	prog := tea.NewProgram(st, teaProgramOptions(ctx, a.stdin, a.stdout)...)
+	rootUI, err := app.New(ctx, app.Config{
+		Studio:      st,
+		StartStudio: a.startStudio,
+	})
+	if err != nil {
+		_ = st.Shutdown()
+		fmt.Fprintf(a.stderr, "svgpad: app: %v\n", err)
+		return 1
+	}
+
+	prog := tea.NewProgram(rootUI, teaProgramOptions(ctx, a.stdin, a.stdout)...)
 
 	var (
 		mcpBridge   *studio.RemoteBridge

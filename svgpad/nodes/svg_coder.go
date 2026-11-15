@@ -218,7 +218,6 @@ func (n *svgCoderNode) OnInput(_ context.Context, inlet string, val nebula.Value
 		job = coderJob{
 			kind:        triggerPrompt,
 			prompt:      text,
-			baseSVG:     coldSVG,
 			system:      sysOverride,
 			temperature: temp,
 		}
