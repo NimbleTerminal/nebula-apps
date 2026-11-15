@@ -1,0 +1,90 @@
+version: 1
+name: svgpad-vision-loop
+description: "Live tool-streaming SVG coder paired with a human-gated multimodal vision critic over a cycle-breaking frame edge."
+nodes:
+  prompt:
+    type: source/prompt@1
+    params:
+      prompt: "Retro mission-control orbital radar display with labeled telemetry rings"
+      emit_initial: true
+    ui:
+      x: 60
+      y: 100
+      label: "Prompt Source"
+  coder:
+    type: agent/svg-coder@1
+    params:
+      provider: mock
+      model: mock-svg-v1
+      mode: tools
+      max_rounds: 12
+    ui:
+      x: 360
+      y: 100
+      label: "SVG Coder (Live Tools)"
+  doc:
+    type: transform/svg-doc@1
+    params:
+      normalize_xmlns: true
+    ui:
+      x: 680
+      y: 100
+      label: "SVG DOM + Undo"
+  raster:
+    type: transform/svg-raster@1
+    params:
+      width: 640
+      height: 400
+    ui:
+      x: 980
+      y: 100
+      label: "oksvg Rasterizer"
+  viewport:
+    type: surface/image@1
+    params:
+      mode: auto
+    ui:
+      x: 1300
+      y: 100
+      label: "Live Viewport"
+  critic_gate:
+    type: transform/gate@1
+    params:
+      open: false
+      max_passes: 2
+    ui:
+      x: 980
+      y: 340
+      label: "Vision Critic Gate"
+  vision:
+    type: agent/vision@1
+    params:
+      provider: mock
+      model: mock-svg-v1
+    ui:
+      x: 680
+      y: 340
+      label: "Multimodal Vision Critic"
+edges:
+  - from: prompt.prompt
+    to: coder.prompt
+  - from: prompt.prompt
+    to: vision.prompt
+  - from: prompt.bang
+    to: critic_gate.reset
+    kind: event
+  - from: coder.svg
+    to: doc.svg
+  - from: doc.svg
+    to: coder.svg
+  - from: doc.svg
+    to: raster.svg
+  - from: raster.frame
+    to: viewport.frame
+  - from: raster.frame
+    to: critic_gate.in
+  - from: critic_gate.frame
+    to: vision.frame
+  - from: vision.critique
+    to: coder.critique
+    kind: frame

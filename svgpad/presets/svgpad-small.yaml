@@ -1,0 +1,76 @@
+version: 1
+name: svgpad-small
+description: "Tool-free SVG pipeline optimized for small local models (0.6B-8B) with deterministic Go oksvg validation and a bounded repair feedback loop."
+nodes:
+  prompt:
+    type: source/prompt@1
+    params:
+      prompt: "Geometric synthwave sunset over a wireframe mountain grid"
+      emit_initial: true
+    ui:
+      x: 60
+      y: 120
+      label: "Prompt Source"
+  coder:
+    type: agent/svg-coder@1
+    params:
+      provider: mock
+      model: mock-svg-v1
+      mode: raw
+    ui:
+      x: 360
+      y: 120
+      label: "SVG Coder (Raw Mode)"
+  doc:
+    type: transform/svg-doc@1
+    params:
+      normalize_xmlns: true
+    ui:
+      x: 680
+      y: 120
+      label: "SVG DOM + Validator"
+  repair_gate:
+    type: transform/gate@1
+    params:
+      open: true
+      max_passes: 2
+    ui:
+      x: 680
+      y: 340
+      label: "Auto-Repair Budget (2x)"
+  raster:
+    type: transform/svg-raster@1
+    params:
+      width: 640
+      height: 400
+    ui:
+      x: 1000
+      y: 120
+      label: "oksvg Rasterizer"
+  viewport:
+    type: surface/image@1
+    params:
+      mode: auto
+    ui:
+      x: 1300
+      y: 120
+      label: "Kitty / Half-Block Viewport"
+edges:
+  - from: prompt.prompt
+    to: coder.prompt
+  - from: prompt.bang
+    to: repair_gate.reset
+    kind: event
+  - from: coder.svg
+    to: doc.svg
+  - from: doc.svg
+    to: coder.svg
+  - from: doc.svg
+    to: raster.svg
+  - from: raster.frame
+    to: viewport.frame
+  - from: doc.error
+    to: repair_gate.in
+  - from: repair_gate.string
+    to: coder.repair
+    kind: frame

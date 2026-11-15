@@ -1,0 +1,63 @@
+version: "3"
+
+env:
+  GOWORK: "off"
+  CGO_ENABLED: "0"
+
+vars:
+  EXE: '{{if eq OS "windows"}}.exe{{end}}'
+  FUZZ_TIME: '{{.FUZZ_TIME | default "5s"}}'
+
+tasks:
+  default:
+    desc: Build bin/svgpad
+    cmds:
+      - task: build
+
+  build:
+    desc: Build all packages and bin/svgpad
+    cmds:
+      - go build ./...
+      - go build -o bin/svgpad{{.EXE}} ./cmd/svgpad
+
+  vet:
+    desc: Run go vet across root module and optional driver submodules
+    cmds:
+      - go vet ./...
+      - go -C drivers/ds4go vet ./...
+
+  test:
+    desc: Run race-enabled unit tests across all modules
+    cmds:
+      - go test -race -count=1 ./...
+      - go -C drivers/ds4go test -race -count=1 ./...
+
+  wasm:
+    desc: Verify GOOS=js GOARCH=wasm vet and compilation across all packages (including svgpad/nodes and cmd/svgpad)
+    env:
+      GOOS: js
+      GOARCH: wasm
+    cmds:
+      - go vet ./...
+      - go build ./...
+
+  demo:
+    desc: Run headless one-shot verification across all embedded svgpad presets
+    cmds:
+      - go run ./cmd/svgpad --demo --no-engine --preset svgpad-small
+      - go run ./cmd/svgpad --demo --no-engine --preset svgpad-vision-loop
+      - go run ./cmd/svgpad --demo --no-engine --preset svgpad-showdown
+
+  fuzz:
+    desc: Run bounded fuzz targets in svgpad/svgdoc
+    cmds:
+      - go test -run='^$' -fuzz='^FuzzExtractAndValidateSVG$' -fuzztime={{.FUZZ_TIME}} ./svgpad/svgdoc
+
+  ci:
+    desc: Run vet, race tests, js/wasm compile gate, build, and headless preset demos
+    cmds:
+      - task: vet
+      - task: test
+      - task: wasm
+      - task: build
+      - task: demo

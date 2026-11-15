@@ -1,0 +1,90 @@
+version: 1
+name: svgpad-showdown
+description: "Side-by-side model showdown: fork one prompt into two SVG coder pipelines and inspect with Studio's Tap (t) + A/B Split Wipe (m)."
+nodes:
+  prompt:
+    type: source/prompt@1
+    params:
+      prompt: "Quarterly revenue bar chart comparing local vs hosted inference"
+      emit_initial: true
+    ui:
+      x: 60
+      y: 200
+      label: "Shared Prompt"
+  coder_a:
+    type: agent/svg-coder@1
+    params:
+      provider: mock
+      model: mock-svg-rosette
+      mode: raw
+    ui:
+      x: 380
+      y: 80
+      label: "Model A (Tap 't' + Wipe 'm')"
+  doc_a:
+    type: transform/svg-doc@1
+    params:
+      normalize_xmlns: true
+    ui:
+      x: 700
+      y: 80
+      label: "SVG DOM A"
+  raster_a:
+    type: transform/svg-raster@1
+    params:
+      width: 640
+      height: 400
+    ui:
+      x: 1000
+      y: 80
+      label: "Raster A (Tap Candidate)"
+  coder_b:
+    type: agent/svg-coder@1
+    params:
+      provider: mock
+      model: mock-svg-chart
+      mode: tools
+    ui:
+      x: 380
+      y: 320
+      label: "Model B (Primary Surface)"
+  doc_b:
+    type: transform/svg-doc@1
+    params:
+      normalize_xmlns: true
+    ui:
+      x: 700
+      y: 320
+      label: "SVG DOM B"
+  raster_b:
+    type: transform/svg-raster@1
+    params:
+      width: 640
+      height: 400
+    ui:
+      x: 1000
+      y: 320
+      label: "Raster B"
+  viewport:
+    type: surface/image@1
+    params:
+      mode: auto
+    ui:
+      x: 1300
+      y: 320
+      label: "Primary Viewport"
+edges:
+  - from: prompt.prompt
+    to: coder_a.prompt
+  - from: prompt.prompt
+    to: coder_b.prompt
+  - from: coder_a.svg
+    to: doc_a.svg
+  - from: doc_a.svg
+    to: raster_a.svg
+  - from: coder_b.svg
+    to: doc_b.svg
+  - from: doc_b.svg
+    to: raster_b.svg
+  - from: raster_b.frame
+    to: viewport.frame
