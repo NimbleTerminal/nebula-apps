@@ -10,15 +10,16 @@ vars:
 
 tasks:
   default:
-    desc: Build bin/svgpad
+    desc: Build bin/svgpad and bin/cadpad
     cmds:
       - task: build
 
   build:
-    desc: Build all packages and bin/svgpad
+    desc: Build all packages, bin/svgpad, and bin/cadpad
     cmds:
       - go build ./...
       - go build -o bin/svgpad{{.EXE}} ./cmd/svgpad
+      - go build -o bin/cadpad{{.EXE}} ./cmd/cadpad
 
   vet:
     desc: Run go vet across root module and optional driver submodules
@@ -33,7 +34,7 @@ tasks:
       - go -C drivers/ds4go test -race -count=1 ./...
 
   wasm:
-    desc: Verify GOOS=js GOARCH=wasm vet and compilation across all packages (including svgpad/nodes and cmd/svgpad)
+    desc: Verify GOOS=js GOARCH=wasm vet and compilation across all packages (svgpad + cadpad)
     env:
       GOOS: js
       GOARCH: wasm
@@ -42,11 +43,15 @@ tasks:
       - go build ./...
 
   demo:
-    desc: Run headless one-shot verification across all embedded svgpad presets
+    desc: Run headless one-shot verification across all embedded svgpad and cadpad presets
     cmds:
       - go run ./cmd/svgpad --demo --no-engine --preset svgpad-small
       - go run ./cmd/svgpad --demo --no-engine --preset svgpad-vision-loop
       - go run ./cmd/svgpad --demo --no-engine --preset svgpad-showdown
+      - go run ./cmd/cadpad --demo --no-engine --preset cadpad-small
+      - go run ./cmd/cadpad --demo --no-engine --preset cadpad-vision-loop
+      - go run ./cmd/cadpad --demo --no-engine --preset cadpad-showdown
+      - go run ./cmd/cadpad --demo --no-engine --preset cadpad-shader-fx
 
   fuzz:
     desc: Run bounded fuzz targets in svgpad/svgdoc

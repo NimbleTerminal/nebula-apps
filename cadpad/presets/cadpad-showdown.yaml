@@ -1,0 +1,94 @@
+version: 1
+name: cadpad-showdown
+description: "Parallel A/B CAD model showdown fanning one prompt into two independent Lua SDF coders and WebGPU sphere-tracers."
+nodes:
+  prompt:
+    type: source/prompt@1
+    params:
+      prompt: "14-tooth flanged spur gear with keyway bore and lightening pockets"
+      emit_initial: true
+    ui:
+      x: 60
+      y: 220
+      label: "Shared Prompt"
+  coder_a:
+    type: agent/cad-coder@1
+    params:
+      provider: mock
+      model: mock-cad-alpha
+      mode: raw
+    ui:
+      x: 360
+      y: 90
+      label: "Coder A"
+  doc_a:
+    type: transform/cad-doc@1
+    ui:
+      x: 680
+      y: 90
+      label: "CAD Evaluator A"
+  raymarch_a:
+    type: gpu/sdf-raymarch@1
+    capabilities:
+      - gpu
+    params:
+      width: 480
+      height: 360
+    ui:
+      x: 1000
+      y: 90
+      label: "Raymarcher A"
+  coder_b:
+    type: agent/cad-coder@1
+    params:
+      provider: mock
+      model: mock-cad-beta
+      mode: tools
+    ui:
+      x: 360
+      y: 350
+      label: "Coder B"
+  doc_b:
+    type: transform/cad-doc@1
+    ui:
+      x: 680
+      y: 350
+      label: "CAD Evaluator B"
+  raymarch_b:
+    type: gpu/sdf-raymarch@1
+    capabilities:
+      - gpu
+    params:
+      width: 480
+      height: 360
+      yaw: 125
+    ui:
+      x: 1000
+      y: 350
+      label: "Raymarcher B"
+  viewport:
+    type: surface/nt3d@1
+    capabilities:
+      - gpu
+    params:
+      mesh: quad
+      mode: auto
+    ui:
+      x: 1320
+      y: 90
+      label: "Primary Viewport (Tap raymarch_b to compare)"
+edges:
+  - from: prompt.prompt
+    to: coder_a.prompt
+  - from: prompt.prompt
+    to: coder_b.prompt
+  - from: coder_a.lua
+    to: doc_a.lua
+  - from: doc_a.scene
+    to: raymarch_a.scene
+  - from: raymarch_a.texture
+    to: viewport.texture
+  - from: coder_b.lua
+    to: doc_b.lua
+  - from: doc_b.scene
+    to: raymarch_b.scene

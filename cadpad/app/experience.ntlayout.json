@@ -1,0 +1,86 @@
+{
+  "ntlayout": "1",
+  "id": "cadpad-experience",
+  "vars": {
+    "$stream-col": "minmax(34ch, 35%)"
+  },
+  "root": {
+    "id": "shell",
+    "display": "grid",
+    "width": "100%",
+    "height": "100%",
+    "rows": "1row minmax(8row, 1fr) 3row 1row",
+    "children": [
+      {
+        "id": "topbar",
+        "slot": "topbar",
+        "overflow": { "x": "clip", "y": "clip" }
+      },
+      {
+        "id": "workspace",
+        "display": "grid",
+        "columns": "1fr $stream-col",
+        "breakpoints": [
+          {
+            "when": { "max-width": "84ch" },
+            "columns": "1fr",
+            "rows": "minmax(6row, 2fr) minmax(5row, 1fr)"
+          }
+        ],
+        "children": [
+          {
+            "id": "stage",
+            "display": "grid",
+            "columns": "1fr",
+            "rows": "1fr",
+            "overflow": { "x": "clip", "y": "clip" },
+            "children": [
+              {
+                "id": "cad-image",
+                "slot": "cad-image",
+                "border": "1ch",
+                "overflow": { "x": "clip", "y": "clip" }
+              },
+              {
+                "id": "cad-source",
+                "slot": "cad-source",
+                "display": "none",
+                "border": "1ch",
+                "padding": "0 1ch",
+                "overflow": { "x": "clip", "y": "scroll" }
+              }
+            ]
+          },
+          {
+            "id": "stream",
+            "slot": "agent-stream",
+            "border": "1ch",
+            "padding": "0 1ch",
+            "overflow": { "x": "clip", "y": "scroll" }
+          }
+        ]
+      },
+      {
+        "id": "prompt",
+        "slot": "prompt-input",
+        "border": "1ch",
+        "padding": "0 1ch",
+        "overflow": { "x": "clip", "y": "clip" }
+      },
+      {
+        "id": "footer",
+        "slot": "footer",
+        "padding": "0 1ch",
+        "overflow": { "x": "clip", "y": "clip" }
+      },
+      {
+        "id": "help-modal",
+        "slot": "help-overlay",
+        "position": "absolute",
+        "inset": "2row 6ch",
+        "display": "none",
+        "overflow": { "x": "clip", "y": "clip" }
+      }
+    ]
+  }
+}

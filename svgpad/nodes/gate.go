@@ -29,6 +29,8 @@ func GateDescriptor() nebula.NodeDescriptor {
 			Outlets: []nodegraph.PortDef{
 				{Name: "string", Type: nodegraph.TypeString, Description: "Forwards string payloads when open and within max_passes."},
 				{Name: "frame", Type: nodegraph.TypeFrame, Description: "Forwards image frame payloads when open and within max_passes."},
+				{Name: "texture", Type: nodegraph.TypeTexture, Description: "Forwards GPU texture payloads when open and within max_passes."},
+				{Name: "scene", Type: nodegraph.TypeScene, Description: "Forwards 3D scene payloads when open and within max_passes."},
 				{Name: "json", Type: nodegraph.TypeJSON, Description: "Forwards JSON payloads when open and within max_passes."},
 				{Name: "event", Type: nodegraph.TypeEvent, Description: "Fires a trigger event whenever any payload passes through."},
 				{Name: "out", Type: nodegraph.TypeAny, Description: "Forwards any payload to wildcard sinks (e.g. surface/log@1)."},
@@ -108,6 +110,10 @@ func (n *gateNode) OnInput(ctx context.Context, inlet string, val nebula.Value, 
 			return out.Emit(ctx, "string", val)
 		case nodegraph.BaseFrame:
 			return out.Emit(ctx, "frame", val)
+		case nodegraph.BaseTexture:
+			return out.Emit(ctx, "texture", val)
+		case nodegraph.BaseScene:
+			return out.Emit(ctx, "scene", val)
 		case nodegraph.BaseJSON:
 			return out.Emit(ctx, "json", val)
 		}

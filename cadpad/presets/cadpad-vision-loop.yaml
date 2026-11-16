@@ -1,0 +1,108 @@
+version: 1
+name: cadpad-vision-loop
+description: "Live tool-streaming Lua CAD coder fanning scene<sdf> to both an interactive WebGPU SDF raymarcher and a 2x2 contact-sheet rasterizer feeding a human-gated multimodal vision critic."
+nodes:
+  prompt:
+    type: source/prompt@1
+    params:
+      prompt: "Vented sensor enclosure with four M3 PCB mounting standoffs"
+      emit_initial: true
+    ui:
+      x: 60
+      y: 110
+      label: "Prompt Source"
+  coder:
+    type: agent/cad-coder@1
+    params:
+      provider: mock
+      model: mock-cad-v1
+      mode: tools
+      max_rounds: 12
+    ui:
+      x: 360
+      y: 110
+      label: "CAD Coder (Live Lua Tools)"
+  doc:
+    type: transform/cad-doc@1
+    ui:
+      x: 680
+      y: 110
+      label: "Lua SDF Evaluator + Undo"
+  raymarch:
+    type: gpu/sdf-raymarch@1
+    capabilities:
+      - gpu
+    params:
+      width: 640
+      height: 420
+      grid: true
+    ui:
+      x: 1020
+      y: 110
+      label: "WebGPU SDF Raymarcher"
+  viewport:
+    type: surface/nt3d@1
+    capabilities:
+      - gpu
+    params:
+      mesh: quad
+      mode: auto
+    ui:
+      x: 1340
+      y: 110
+      label: "Live 3D Viewport"
+  sheet:
+    type: transform/cad-sheet@1
+    capabilities:
+      - gpu
+    params:
+      width: 768
+      height: 576
+    ui:
+      x: 1020
+      y: 350
+      label: "2x2 Contact Sheet (ISO/XY/XZ/YZ)"
+  critic_gate:
+    type: transform/gate@1
+    params:
+      open: false
+      max_passes: 2
+    ui:
+      x: 700
+      y: 350
+      label: "Vision Critic Gate (Ctrl+K)"
+  vision:
+    type: agent/vision@1
+    params:
+      provider: mock
+      model: mock-cad-v1
+      rubric: "Inspect all 4 quadrants of this CAD contact sheet (3D ISO, XY TOP, XZ FRONT, YZ SIDE). Verify clean through-holes, proper wall alignment, and absence of detached floating geometry."
+    ui:
+      x: 380
+      y: 350
+      label: "Multimodal CAD Critic"
+edges:
+  - from: prompt.prompt
+    to: coder.prompt
+  - from: prompt.prompt
+    to: vision.prompt
+  - from: prompt.bang
+    to: critic_gate.reset
+    kind: event
+  - from: coder.lua
+    to: doc.lua
+  - from: doc.lua
+    to: coder.lua
+  - from: doc.scene
+    to: raymarch.scene
+  - from: raymarch.texture
+    to: viewport.texture
+  - from: doc.scene
+    to: sheet.scene
+  - from: sheet.frame
+    to: critic_gate.in
+  - from: critic_gate.frame
+    to: vision.frame
+  - from: vision.critique
+    to: coder.critique
+    kind: frame

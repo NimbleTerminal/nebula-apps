@@ -1,0 +1,83 @@
+version: 1
+name: cadpad-shader-fx
+description: "Composable GPU pipeline piping WebGPU SDF raymarched CAD textures through a Shadertoy-style gpu/shader@1 blueprint edge-glow module."
+nodes:
+  prompt:
+    type: source/prompt@1
+    params:
+      prompt: "Orbital rocket lander module with four landing fins and viewport porthole"
+      emit_initial: true
+    ui:
+      x: 60
+      y: 120
+      label: "Prompt Source"
+  coder:
+    type: agent/cad-coder@1
+    params:
+      provider: mock
+      model: mock-cad-v1
+      mode: raw
+    ui:
+      x: 360
+      y: 120
+      label: "CAD Coder"
+  doc:
+    type: transform/cad-doc@1
+    ui:
+      x: 660
+      y: 120
+      label: "Lua SDF Evaluator"
+  raymarch:
+    type: gpu/sdf-raymarch@1
+    capabilities:
+      - gpu
+    params:
+      width: 640
+      height: 420
+    ui:
+      x: 960
+      y: 120
+      label: "WebGPU SDF Raymarcher"
+  blueprint_fx:
+    type: gpu/shader@1
+    capabilities:
+      - gpu
+    params:
+      width: 640
+      height: 420
+      p0: 1.0
+      code: |
+        let tx = uni.resolution.zw;
+        let c = sample0(uv).rgb;
+        let rx = sample0(uv + vec2<f32>(tx.x, 0.0)).rgb - sample0(uv - vec2<f32>(tx.x, 0.0)).rgb;
+        let ry = sample0(uv + vec2<f32>(0.0, tx.y)).rgb - sample0(uv - vec2<f32>(0.0, tx.y)).rgb;
+        let edge = clamp(length(rx) + length(ry), 0.0, 1.0);
+        let scan = 0.94 + 0.06 * sin(uv.y * uni.resolution.y * 1.5);
+        let holo = c * scan + vec3<f32>(0.20, 0.85, 1.0) * edge * (0.65 + 0.35 * uni.params[0].x);
+        return vec4<f32>(clamp(holo, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+    ui:
+      x: 1260
+      y: 120
+      label: "gpu/shader@1 Blueprint FX"
+  viewport:
+    type: surface/nt3d@1
+    capabilities:
+      - gpu
+    params:
+      mesh: quad
+      mode: auto
+    ui:
+      x: 1560
+      y: 120
+      label: "Composited Viewport"
+edges:
+  - from: prompt.prompt
+    to: coder.prompt
+  - from: coder.lua
+    to: doc.lua
+  - from: doc.scene
+    to: raymarch.scene
+  - from: raymarch.texture
+    to: blueprint_fx.ch0
+  - from: blueprint_fx.texture
+    to: viewport.texture

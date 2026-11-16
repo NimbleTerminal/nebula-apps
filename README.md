@@ -1,14 +1,56 @@
 # nebula-apps
 
-Interactive agentic patches and creative instruments built on **Nebula** (`nimbleterminal.dev/nebula`), **`ntlayout`** (`nimbleterminal.dev/ntlayout`), **`ntnodegraph`** (`nimbleterminal.dev/ntnodegraph`), **`ntsvg`** (`nimbleterminal.dev/ntsvg`), and **[`charm.land/fantasy`](https://charm.land)**.
+Interactive agentic patches and creative instruments built on **Nebula** (`nimbleterminal.dev/nebula`), **`ntlayout`** (`nimbleterminal.dev/ntlayout`), **`ntnodegraph`** (`nimbleterminal.dev/ntnodegraph`), **`ntsvg`** (`nimbleterminal.dev/ntsvg`), **`simplesdf` / `gsdf`**, and **[`charm.land/fantasy`](https://charm.land)**.
 
-Rather than baking opaque multi-round agent loops into monolithic TUIs, `nebula-apps` decomposes generation, validation, rasterization, human approval gates, and multimodal critiques into live, inspectable Max/MSP-style Nebula node graphs—supporting **small local models** (`0.6B`–`8B` via Kronk, Ollama, `llama-server`, LM Studio, vLLM), **hosted frontier models** (OpenAI, Anthropic, Google Gemini, OpenRouter), deterministic **`mock` / `--no-engine`** runs, and optional in-process engines (`drivers/ds4go`).
+Rather than baking opaque multi-round agent loops into monolithic TUIs, `nebula-apps` decomposes generation, validation, WebGPU WGSL raymarching/shader composition, rasterization, human approval gates, and multimodal critiques into live, inspectable Max/MSP-style Nebula node graphs—supporting **small local models** (`0.6B`–`8B` via Kronk, Ollama, `llama-server`, LM Studio, vLLM), **hosted frontier models** (OpenAI, Anthropic, Google Gemini, OpenRouter), deterministic **`mock` / `--no-engine`** runs, and optional in-process engines (`drivers/ds4go`).
 
-Every app ships with a declarative **`ntlayout` Experience Mode** (like Max/MSP Presentation Mode, with responsive CSS Grid slots, Kitty graphics compositing, prompt UX, live streaming output, and `?` help) paired with **`Ctrl+G` live switching** directly into the Nebula Studio node-graph patchbay (`--studio` launches straight into the patchbay).
+Every app ships with a declarative **`ntlayout` Experience Mode** (like Max/MSP Presentation Mode, with responsive CSS Grid slots, Kitty graphics compositing, interactive 3D/2D viewports, prompt UX, live streaming output, and `?` help) paired with **`Ctrl+G` live switching** directly into the Nebula Studio node-graph patchbay (`--studio` launches straight into the patchbay).
 
 ---
 
-## Quickstart (`svgpad`)
+## Quickstart (`cadpad` — 3D Lua SDF CAD + WebGPU WGSL)
+
+```sh
+# 1. Instant offline procedural 3D CAD in Experience UI (WebGPU raymarching + zero network)
+go run ./cmd/cadpad --no-engine
+
+# 2. Small local model via Ollama (tool-free raw Lua SDF + deterministic gopher-lua/simplesdf repair loop)
+go run ./cmd/cadpad --preset cadpad-small --provider ollama --model qwen2.5-coder:3b
+
+# 3. Live tool-streaming + 4-view contact-sheet Vision Critic (Ctrl+K toggles critic gate)
+go run ./cmd/cadpad --preset cadpad-vision-loop --provider openrouter --model qwen/qwen3-coder --vision-model google/gemini-2.5-flash
+
+# 4. Side-by-side 3D A/B model showdown (orbiting synchronizes both viewports!)
+go run ./cmd/cadpad --preset cadpad-showdown --no-engine
+
+# 5. Composable Shadertoy-style WGSL post-FX pipeline (gpu/sdf-raymarch@1 -> gpu/shader@1)
+go run ./cmd/cadpad --preset cadpad-shader-fx --no-engine
+
+# 6. Launch directly in Nebula Studio (Studio viewer pane also routes 3D mouse orbit/zoom!)
+go run ./cmd/cadpad --studio --no-engine
+
+# 7. Headless one-shot render + Lua / binary STL / PNG / 4-view contact-sheet export
+go run ./cmd/cadpad --demo --no-engine --preset cadpad-vision-loop --save-lua out.lua --save-stl out.stl --save-png out.png --save-sheet sheet.png
+```
+
+### `cadpad` Experience Mode Shortcuts
+
+| Shortcut | Action |
+| :--- | :--- |
+| `Left-Drag` / `Wheel` | Orbit 3D camera / Zoom (1x interactive drag → auto-upgrades to 3x3 SSAA on 150ms settle; also works inside Nebula Studio's viewer!) |
+| `Shift-Drag` / `Right-Drag` | Pan 3D camera target (`Double-Click` or `0` when blurred resets camera) |
+| `Tab` | Cycle projection: **3D Perspective** → **XY Slice** → **XZ Slice** → **YZ Slice** |
+| `[` / `]` | Cycle **Full Assembly** vs individual `cad.part(...)` sub-parts (when prompt blurred with `Esc`) |
+| `F2` / `Ctrl+T` | Cycle stage view: **3D** → **4-View Sheet** → **Lua Source** → **Split** (`1`–`4` when blurred) |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / Redo validated Lua SDF revisions |
+| `Ctrl+K` | Toggle human-in-the-loop 4-View Contact-Sheet Vision Critic gate (`cadpad-vision-loop`) |
+| `Ctrl+E` | Export `<patch>.lua`, binary `<patch>.stl` 3D mesh, and `<patch>.png` to disk |
+| `Ctrl+G` | Live toggle between **Experience Mode** and **Nebula Studio Patchbay** |
+| `F1` / `?` | Toggle quick-help modal overlay |
+
+---
+
+## Quickstart (`svgpad` — 2D Vector SVG Studio)
 
 ```sh
 # 1. Instant offline procedural mode in Experience UI (no LLM server or API key required)
@@ -26,25 +68,9 @@ go run ./cmd/svgpad --preset svgpad-showdown --no-engine
 # 5. Launch directly in the Nebula Studio node-graph patchbay (Ctrl+G toggles anytime)
 go run ./cmd/svgpad --studio --no-engine
 
-# 6. Live MCP co-editing alongside Claude Code / Gemini CLI / Cursor
-go run ./cmd/svgpad --no-engine --mcp-listen 127.0.0.1:9777
-
-# 7. Headless one-shot render + SVG/PNG export
+# 6. Headless one-shot render + SVG/PNG export
 go run ./cmd/svgpad --demo --no-engine --preset svgpad-small --save-svg out.svg --save-png out.png
 ```
-
-### Experience Mode Shortcuts
-
-| Shortcut | Action |
-| :--- | :--- |
-| `Enter` | Submit prompt to `source/prompt@1` and trigger generation (`↑` / `↓` cycles history) |
-| `F2` / `Ctrl+T` | Cycle stage view: **Image** → **SVG Source** → **Split** (`1` / `2` / `3` when prompt blurred with `Esc`) |
-| `Ctrl+Z` / `Ctrl+Y` | Undo / Redo validated `<svg>` revision snapshots |
-| `Ctrl+K` | Toggle human-in-the-loop multimodal Vision Critic gate (`svgpad-vision-loop`) |
-| `Ctrl+E` | Export `<patch>.svg` and `<patch>.png` artifacts to disk |
-| `Ctrl+S` | Save canonical Nebula YAML patch |
-| `Ctrl+G` | Live toggle between **Experience Mode** and **Nebula Studio Patchbay** |
-| `F1` / `?` | Toggle quick-help modal overlay |
 
 ---
 
@@ -52,11 +78,16 @@ go run ./cmd/svgpad --demo --no-engine --preset svgpad-small --save-svg out.svg 
 
 | Package | Description |
 | :--- | :--- |
+| [`cmd/cadpad`](./cmd/cadpad) | Interactive 3D CAD launcher (Experience Mode + `--studio` patchbay), `--mcp-listen` live co-editing bridge, `--mcp-stdio` server, and `--demo` headless Lua/STL/PNG/Sheet verifier. |
+| [`cadpad/app`](./cadpad/app) | Declarative `ntlayout` Experience shell (`experience.ntlayout.json`), interactive 3D WebGPU stage (`3D` / `Sheet` / `Lua` / `Split`), mouse orbit/pan/zoom routing + 150ms SSAA settle, orthographic slice/part inspection, and `Ctrl+G` Studio switching. |
+| [`cadpad/nodes`](./cadpad/nodes) | Nebula CAD nodes: `agent/cad-coder@1`, `transform/cad-doc@1` (emitting `scene<sdf>`), `gpu/sdf-raymarch@1` (emitting `texture<rgba8>` + `frame<rgba8>` for chaining into `gpu/shader@1`), and `transform/cad-sheet@1` (2×2 labeled `3D ISO + XY + XZ + YZ` contact-sheet rasterizer). |
+| [`cadpad/caddoc`](./cadpad/caddoc) | Thread-safe Lua SDF buffer with undo/redo, sandboxed `gopher-lua` + `simplesdf` evaluation, multi-part GLSL→WGSL transpiler (`naga`-validated), WebGPU 3D sphere-tracing & 2D slice distance-field shaders, CPU mesh fallback, binary STL export, and `lua_*` Fantasy tools. |
+| [`cadpad/presets`](./cadpad/presets) | Embedded Nebula YAML patches: `cadpad-small.yaml`, `cadpad-vision-loop.yaml` (with 2×2 `cad-sheet` → `gate` → `vision` critic), `cadpad-showdown.yaml` (dual-model 3D A/B), and `cadpad-shader-fx.yaml` (`gpu/sdf-raymarch@1` → `gpu/shader@1` blueprint post-FX). |
 | [`cmd/svgpad`](./cmd/svgpad) | Interactive `svgpad` launcher (Experience Mode + `--studio` patchbay), `--mcp-listen` live co-editing bridge, `--mcp-stdio` server, and `--demo` headless verifier. |
 | [`svgpad/app`](./svgpad/app) | Declarative `ntlayout` Experience shell (`experience.ntlayout.json`), responsive Kitty/half-block SVG stage (`Image` / `SVG` / `Split`), live agent/graph activity stream, prompt bar, `?` help modal, and `Ctrl+G` Studio patchbay switching. |
-| [`svgpad/nodes`](./svgpad/nodes) | Nebula runtime nodes: `source/prompt@1`, `agent/svg-coder@1`, `transform/svg-doc@1`, `transform/svg-raster@1`, `transform/gate@1`, and `agent/vision@1`. |
+| [`svgpad/nodes`](./svgpad/nodes) | Nebula runtime nodes: `source/prompt@1`, `agent/svg-coder@1`, `transform/svg-doc@1`, `transform/svg-raster@1`, `transform/gate@1` (supporting `frame`, `texture`, `scene`, `svg`, `text`, `json`), and `agent/vision@1`. |
 | [`svgpad/svgdoc`](./svgpad/svgdoc) | Thread-safe SVG draft buffer with undo/redo history, live `OnMutate` streaming hooks, `<think>` / code-fence `<svg>` extraction, strict XML + `oksvg` + `ntsvg` validation with line-numbered repair snippets, pure-Go RGBA8 rasterization, and `svg_*` Fantasy tools. |
-| [`svgpad/presets`](./svgpad/presets) | Embedded Nebula YAML patches: `svgpad-small.yaml` (tool-free small-model + bounded repair loop), `svgpad-vision-loop.yaml` (live tool streaming + human-gated vision critic), and `svgpad-showdown.yaml` (side-by-side A/B model comparison). |
+| [`svgpad/presets`](./svgpad/presets) | Embedded Nebula YAML patches: `svgpad-small.yaml`, `svgpad-vision-loop.yaml`, and `svgpad-showdown.yaml`. |
 | [`llm`](./llm) | Multi-provider `charm.land/fantasy` client (`openaicompat`, `kronk`, `ollama`, `llamacpp`, `lmstudio`, `vllm`, `openai`, `anthropic`, `google`, `openrouter`, `mock`) with capability-scoped `*http.Client` injection (`HostServices.HTTPClient()`) and a pluggable `RegisterProvider` registry. |
 | [`drivers/ds4go`](./drivers/ds4go) | Standalone Go submodule adapting local in-process DS4 / GGUF engines (including activation-steering scales) to `fantasy.Provider` + `fantasy.LanguageModel`, keeping C++/CGO weights out of default and `js/wasm` builds. |
 

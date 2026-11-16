@@ -8,9 +8,15 @@ require (
 	charm.land/lipgloss/v2 v2.1.0
 	github.com/NimbleMarkets/oksvg v0.1.6
 	github.com/charmbracelet/x/ansi v0.11.9
+	github.com/chewxy/math32 v1.11.2
 	github.com/openai/openai-go/v3 v3.43.0
+	github.com/soypat/geometry v0.0.0-20260615162427-dce6cc7451b3
+	github.com/soypat/gsdf v0.0.0-20260708001237-f8ff63b4ffb7
 	github.com/spf13/pflag v1.1.0
+	github.com/yuin/gopher-lua v1.1.2
+	golang.org/x/image v0.48.0
 	nimbleterminal.dev/nebula v0.0.0
+	nimbleterminal.dev/nt3d v0.9.0
 	nimbleterminal.dev/ntlayout v0.1.0
 	nimbleterminal.dev/ntnodegraph v0.1.0
 	nimbleterminal.dev/ntpicture v0.2.0
@@ -33,6 +39,9 @@ require (
 	github.com/dlclark/regexp2/v2 v2.12.0 // indirect
 	github.com/dylibso/observe-sdk/go v0.0.0-20240819160327-2d926c5d788a // indirect
 	github.com/extism/go-sdk v1.7.1 // indirect
+	github.com/go-gl/gl v0.0.0-20231021071112-07e5d0ea2e71 // indirect
+	github.com/go-gl/glfw v0.0.0-20250301202403-da16c1255728 // indirect
+	github.com/go-gl/glfw/v3.3/glfw v0.0.0-20250301202403-da16c1255728 // indirect
 	github.com/go-json-experiment/json v0.0.0-20260623181947-01eb4420fa68 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
@@ -54,6 +63,7 @@ require (
 	github.com/muesli/cancelreader v0.2.2 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect
+	github.com/soypat/glgl v0.0.0-20250930033525-aafa471e3c50 // indirect
 	github.com/srwiley/rasterx v0.0.0-20220730225603-2ab79fcdd4ef // indirect
 	github.com/tetratelabs/wabin v0.0.0-20230304001439-f6f874872834 // indirect
 	github.com/tetratelabs/wazero v1.12.0 // indirect
@@ -65,13 +75,12 @@ require (
 	github.com/zkrebbekx/go-mermaid v0.1.6 // indirect
 	go.opentelemetry.io/proto/otlp v1.10.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
-	golang.org/x/image v0.48.0 // indirect
+	golang.org/x/exp v0.0.0-20250506013437-ce4c2cf36ca6 // indirect
 	golang.org/x/net v0.62.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
-	nimbleterminal.dev/nt3d v0.9.0 // indirect
 	nimbleterminal.dev/ntcanvas v0.1.4 // indirect
 	nimbleterminal.dev/ntconfine v0.2.0 // indirect
 	nimbleterminal.dev/ntconfine/pkg/confine v0.2.0 // indirect
