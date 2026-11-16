@@ -1,6 +1,6 @@
 version: 1
 name: cadpad-small
-description: "Tool-free 3D Lua SDF pipeline optimized for small local models (0.6B-8B) with sandboxed simplesdf validation, bounded repair feedback, and WebGPU sphere-tracing."
+description: "Tool-free 3D Lua SDF pipeline optimized for small local models (0.6B-8B) with sandboxed gsdf validation, bounded repair feedback, and WebGPU sphere-tracing."
 nodes:
   prompt:
     type: source/prompt@1

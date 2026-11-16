@@ -14,6 +14,27 @@ func ProceduralLua(prompt string) string {
 	seed := int(sum[0])
 
 	switch {
+	case strings.Contains(lower, "bolt") || strings.Contains(lower, "screw") || strings.Contains(lower, "nut") || strings.Contains(lower, "thread") || strings.Contains(lower, "fastener"):
+		return fmt.Sprintf(`local sdf = require("sdf")
+
+-- ISO M8 hex bolt & mating knurled collar nut ("`+"%s"+`")
+local bolt = sdf.bolt({
+  m = 8,
+  total_length = 22,
+  shank_length = 6,
+  style = "hex",
+}):translate(-9.0, 0, 0)
+
+local nut = sdf.nut({
+  m = 8,
+  style = "hex",
+  tolerance = 0.15,
+}):translate(9.0, 0, -4.0)
+
+sdf.register("iso_m8_bolt", bolt, "#38bdf8")
+sdf.register("iso_m8_nut", nut, "#f59e0b")
+`, sanitizeLuaComment(prompt))
+
 	case strings.Contains(lower, "gear") || strings.Contains(lower, "wheel") || strings.Contains(lower, "sprocket") || strings.Contains(lower, "pulley"):
 		teeth := 10 + (seed % 6)
 		return fmt.Sprintf(`local sdf = require("sdf")
@@ -23,39 +44,51 @@ local outer_r = 14.0
 local thick = 5.0
 local body = sdf.cylinder(outer_r - 1.6, thick, 0.35)
 
-for i = 0, %d - 1 do
-  local a = (i / %d) * 2.0 * math.pi
-  local tooth = sdf.box(3.4, 2.3, thick, 0.25)
-    :rotate_z(a)
-    :translate(math.cos(a) * (outer_r - 1.1), math.sin(a) * (outer_r - 1.1), 0)
-  body = body:k(0.35):union(tooth)
-end
+local tooth = sdf.box(3.4, 2.3, thick, 0.25):translate(outer_r - 1.1, 0, 0)
+body = body:k(0.35):union(tooth:circ_array(%d))
 
 local hub = sdf.cylinder(6.2, thick + 3.2, 0.4)
 body = body:k(0.6):union(hub)
 
 -- Lightening pockets + keyway bore
-for i = 0, 5 do
-  local a = (i / 6.0) * 2.0 * math.pi
-  local pocket = sdf.cylinder(2.0, thick + 4.0, 0)
-    :translate(math.cos(a) * 9.2, math.sin(a) * 9.2, 0)
-  body = body:diff(pocket)
-end
-
+local pocket = sdf.cylinder(2.0, thick + 4.0, 0):translate(9.2, 0, 0):circ_array(6)
 local bore = sdf.cylinder(3.0, thick + 8.0, 0)
 local keyway = sdf.box(2.0, 1.6, thick + 8.0, 0):translate(3.0, 0, 0)
-body = body:diff(bore:union(keyway))
+body = body:diff(pocket):diff(bore:union(keyway))
 
 sdf.register("spur_gear", body, "#38bdf8")
-`, teeth, sanitizeLuaComment(prompt), teeth, teeth)
+`, teeth, sanitizeLuaComment(prompt), teeth)
+
+	case strings.Contains(lower, "sign") || strings.Contains(lower, "badge") || strings.Contains(lower, "nameplate") || strings.Contains(lower, "text") || strings.Contains(lower, "engrave"):
+		return fmt.Sprintf(`local sdf = require("sdf")
+
+-- Engraved ISO-3098 aluminum nameplate ("`+"%s"+`")
+local plate = sdf.rect(34, 14, 2.2):extrude(2.6)
+local hole = sdf.cylinder(1.6, 6.0, 0)
+plate = plate:diff(hole:translate(-13.5, 0, 0)):diff(hole:translate(13.5, 0, 0))
+
+local lettering = sdf.text("NEBULA", 4.4):extrude(1.0):translate(0, 0, 1.5)
+
+sdf.register("nameplate", plate, "#64748b")
+sdf.register("iso_lettering", lettering, "#38bdf8")
+`, sanitizeLuaComment(prompt))
 
 	case strings.Contains(lower, "enclosure") || strings.Contains(lower, "case") || strings.Contains(lower, "housing") || strings.Contains(lower, "box"):
 		return fmt.Sprintf(`local sdf = require("sdf")
 
--- Vented sensor enclosure with corner standoffs ("`+"%s"+`")
+-- Vented sensor enclosure with mounting ears & M3 PCB standoffs ("`+"%s"+`")
 local outer = sdf.box(32, 22, 12, 1.6)
 local cavity = sdf.box(28.4, 18.4, 11.0, 0.8):translate(0, 0, 1.8)
-local shell = outer:diff(cavity)
+local ear = sdf.sketch()
+  :xy(0, -4.5)
+  :xy(5.0, -3.2):smooth(1.2, 4)
+  :xy(5.0, 3.2):smooth(1.2, 4)
+  :xy(0, 4.5)
+  :polygon()
+  :diff(sdf.circle(1.6):translate(2.6, 0))
+  :extrude(2.4)
+local ears = ear:translate(15.5, 0, -4.8):mirror(true, false, false)
+local shell = outer:k(0.6):union(ears):diff(cavity)
 
 -- Side ventilation slots
 for i = -2, 2 do
@@ -63,15 +96,10 @@ for i = -2, 2 do
   shell = shell:diff(slot)
 end
 
--- Four M3 PCB mounting bosses
-local bosses = nil
-local coords = { {-11.5, -6.8}, {11.5, -6.8}, {-11.5, 6.8}, {11.5, 6.8} }
-for _, c in ipairs(coords) do
-  local post = sdf.cylinder(2.1, 6.5, 0.2)
-    :diff(sdf.cylinder(1.1, 8.0, 0))
-    :translate(c[1], c[2], -2.2)
-  if bosses == nil then bosses = post else bosses = bosses:union(post) end
-end
+-- Four PCB mounting standoffs aligned to floor via :bounds()
+local floor_z = cavity:bounds().min.z
+local post = sdf.cylinder(2.2, 6.4, 0.2):diff(sdf.cylinder(1.25, 8.0, 0))
+local bosses = post:array(2, 2, 1, 23.0, 13.6, 0):center_xy():ground(floor_z)
 
 sdf.register("enclosure_shell", shell, "#38bdf8")
 sdf.register("pcb_standoffs", bosses, "#f59e0b")
@@ -80,41 +108,46 @@ sdf.register("pcb_standoffs", bosses, "#f59e0b")
 	case strings.Contains(lower, "rocket") || strings.Contains(lower, "tower") || strings.Contains(lower, "lander") || strings.Contains(lower, "turret"):
 		return fmt.Sprintf(`local sdf = require("sdf")
 
--- Orbital lander module ("`+"%s"+`")
-local hull = sdf.cylinder(6.5, 16.0, 1.2)
-  :k(1.4):union(sdf.sphere(6.2):translate(0, 0, 8.0))
-local nozzle = sdf.cylinder(3.4, 4.5, 0.3):shell(0.55):translate(0, 0, -9.2)
+-- Revolved pressure hull + swept fins ("`+"%s"+`")
+local bell_profile = sdf.sketch()
+  :xy(0.0, -9.5)
+  :xy(4.2, -9.5)
+  :xy(2.6, -5.8):smooth(1.0, 5)
+  :xy(6.4, -5.0):smooth(1.2, 5)
+  :xy(6.4, 5.5):smooth(2.5, 6)
+  :xy(0.0, 11.5)
+  :polygon()
+local hull = bell_profile:revolve(0):rotate_x(math.pi / 2)
 
-local fins = nil
-for i = 0, 3 do
-  local a = (i / 4.0) * 2.0 * math.pi
-  local fin = sdf.box(5.5, 1.1, 8.5, 0.25)
-    :translate(7.4, 0, -4.5)
-    :rotate_z(a)
-  if fins == nil then fins = fin else fins = fins:union(fin) end
-end
-
-local porthole = sdf.cylinder(2.0, 6.0, 0.2):rotate_y(math.pi / 2):translate(5.2, 0, 3.5)
+local fin = sdf.box(5.5, 1.1, 8.0, 0.25):translate(7.2, 0, -4.2):circ_array(4)
+local porthole = sdf.cylinder(2.0, 6.0, 0.2):rotate_y(math.pi / 2):translate(5.2, 0, 3.2)
 hull = hull:diff(porthole)
 
-sdf.register("lander_hull", hull:union(nozzle), "#7dd3fc")
-sdf.register("landing_fins", fins, "#fb923c")
+sdf.register("lander_hull", hull, "#7dd3fc")
+sdf.register("landing_fins", fin, "#fb923c")
 `, sanitizeLuaComment(prompt))
 
 	default:
-		// Signature flanged precision mounting bracket with gusset & counterbored holes.
+		// Signature flanged precision mounting bracket with filleted 2D sketch gusset & counterbored holes.
 		w := 26.0 + float64(seed%5)*2.0
 		d := 18.0 + float64((seed/5)%4)*2.0
 		return fmt.Sprintf(`local sdf = require("sdf")
 
 -- Precision flanged CAD mounting bracket ("`+"%s"+`")
 local base = sdf.box(%.1f, %.1f, 3.6, 0.6):translate(0, 0, -5.2)
-local wall = sdf.box(4.0, %.1f, 14.0, 0.6):translate(-%.1f, 0, 0.8)
-local gusset = sdf.triprism(9.0, 3.0)
-  :rotate_x(math.pi / 2)
-  :translate(-%.1f, 0, -1.2)
+local wall_x = -%.1f
+local wall = sdf.box(4.0, %.1f, 14.0, 0.6):translate(wall_x, 0, 0.8)
 
-local bracket = base:k(1.1):union(wall):k(0.8):union(gusset)
+local rib_2d = sdf.sketch()
+  :xy(0, 0)
+  :xy(9.5, 0):chamfer(1.2)
+  :xy(0, 9.5):smooth(1.5, 5)
+  :polygon()
+local gusset = rib_2d:extrude(3.0)
+  :rotate_x(math.pi / 2)
+  :translate(wall_x + 1.8, 0, -3.6)
+
+local bracket = base:k(1.0):union(wall):k(0.7):union(gusset)
 
 -- Counterbored mounting holes on base plate
 for _, y in ipairs({ -%.1f, %.1f }) do
@@ -124,12 +157,12 @@ for _, y in ipairs({ -%.1f, %.1f }) do
 end
 
 -- Bearing boss & through-bore on vertical flange
-local boss = sdf.cylinder(4.8, 5.4, 0.4):rotate_y(math.pi / 2):translate(-%.1f, 0, 3.4)
-local bore = sdf.cylinder(2.6, 12.0, 0):rotate_y(math.pi / 2):translate(-%.1f, 0, 3.4)
+local boss = sdf.cylinder(4.8, 5.4, 0.4):rotate_y(math.pi / 2):translate(wall_x + 1.2, 0, 3.4)
+local bore = sdf.cylinder(2.6, 12.0, 0):rotate_y(math.pi / 2):translate(wall_x, 0, 3.4)
 bracket = bracket:k(0.7):union(boss):diff(bore)
 
 sdf.register("mounting_bracket", bracket, "#38bdf8")
-`, sanitizeLuaComment(prompt), w, d, d*0.82, w*0.34, w*0.18, d*0.28, d*0.28, w*0.30, w*0.34)
+`, sanitizeLuaComment(prompt), w, d, w*0.34, d*0.82, d*0.28, d*0.28)
 	}
 }
 

@@ -155,7 +155,7 @@ func BuildTools(d *Draft) []llm.Tool {
 		},
 		{
 			Name:        "lua_write",
-			Description: "Write (overwrite) the draft Lua CAD script and immediately execute it in the sandboxed simplesdf VM.",
+			Description: "Write (overwrite) the draft Lua CAD script and immediately execute it in the sandboxed gsdf VM.",
 			Parameters: map[string]any{
 				"content": map[string]any{"type": "string", "description": "Complete Lua script calling require(\"sdf\") and sdf.register(...)"},
 			},
@@ -191,7 +191,7 @@ func BuildTools(d *Draft) []llm.Tool {
 		},
 		{
 			Name:        "lua_run",
-			Description: "Execute the current draft Lua script in the sandboxed simplesdf VM and report registered parts and bounding boxes.",
+			Description: "Execute the current draft Lua script in the sandboxed gsdf VM and report registered parts and bounding boxes.",
 			Parameters:  map[string]any{},
 			Run: func(ctx context.Context, _ string) (string, error) {
 				return d.Evaluate(ctx), nil

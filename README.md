@@ -1,6 +1,6 @@
 # nebula-apps
 
-Interactive agentic patches and creative instruments built on **Nebula** (`nimbleterminal.dev/nebula`), **`ntlayout`** (`nimbleterminal.dev/ntlayout`), **`ntnodegraph`** (`nimbleterminal.dev/ntnodegraph`), **`ntsvg`** (`nimbleterminal.dev/ntsvg`), **`simplesdf` / `gsdf`**, and **[`charm.land/fantasy`](https://charm.land)**.
+Interactive agentic patches and creative instruments built on **Nebula** (`nimbleterminal.dev/nebula`), **`ntlayout`** (`nimbleterminal.dev/ntlayout`), **`ntnodegraph`** (`nimbleterminal.dev/ntnodegraph`), **`ntsvg`** (`nimbleterminal.dev/ntsvg`), **`gsdf` (`forge/threads`, `forge/textsdf`)**, and **[`charm.land/fantasy`](https://charm.land)**.
 
 Rather than baking opaque multi-round agent loops into monolithic TUIs, `nebula-apps` decomposes generation, validation, WebGPU WGSL raymarching/shader composition, rasterization, human approval gates, and multimodal critiques into live, inspectable Max/MSP-style Nebula node graphs—supporting **small local models** (`0.6B`–`8B` via Kronk, Ollama, `llama-server`, LM Studio, vLLM), **hosted frontier models** (OpenAI, Anthropic, Google Gemini, OpenRouter), deterministic **`mock` / `--no-engine`** runs, and optional in-process engines (`drivers/ds4go`).
 
@@ -14,7 +14,7 @@ Every app ships with a declarative **`ntlayout` Experience Mode** (like Max/MSP 
 # 1. Instant offline procedural 3D CAD in Experience UI (WebGPU raymarching + zero network)
 go run ./cmd/cadpad --no-engine
 
-# 2. Small local model via Ollama (tool-free raw Lua SDF + deterministic gopher-lua/simplesdf repair loop)
+# 2. Small local model via Ollama (tool-free raw Lua SDF + deterministic gopher-lua/gsdf repair loop)
 go run ./cmd/cadpad --preset cadpad-small --provider ollama --model qwen2.5-coder:3b
 
 # 3. Live tool-streaming + 4-view contact-sheet Vision Critic (Ctrl+K toggles critic gate)
@@ -81,7 +81,7 @@ go run ./cmd/svgpad --demo --no-engine --preset svgpad-small --save-svg out.svg 
 | [`cmd/cadpad`](./cmd/cadpad) | Interactive 3D CAD launcher (Experience Mode + `--studio` patchbay), `--mcp-listen` live co-editing bridge, `--mcp-stdio` server, and `--demo` headless Lua/STL/PNG/Sheet verifier. |
 | [`cadpad/app`](./cadpad/app) | Declarative `ntlayout` Experience shell (`experience.ntlayout.json`), interactive 3D WebGPU stage (`3D` / `Sheet` / `Lua` / `Split`), mouse orbit/pan/zoom routing + 150ms SSAA settle, orthographic slice/part inspection, and `Ctrl+G` Studio switching. |
 | [`cadpad/nodes`](./cadpad/nodes) | Nebula CAD nodes: `agent/cad-coder@1`, `transform/cad-doc@1` (emitting `scene<sdf>`), `gpu/sdf-raymarch@1` (emitting `texture<rgba8>` + `frame<rgba8>` for chaining into `gpu/shader@1`), and `transform/cad-sheet@1` (2×2 labeled `3D ISO + XY + XZ + YZ` contact-sheet rasterizer). |
-| [`cadpad/caddoc`](./cadpad/caddoc) | Thread-safe Lua SDF buffer with undo/redo, sandboxed `gopher-lua` + `simplesdf` evaluation, multi-part GLSL→WGSL transpiler (`naga`-validated), WebGPU 3D sphere-tracing & 2D slice distance-field shaders, CPU mesh fallback, binary STL export, and `lua_*` Fantasy tools. |
+| [`cadpad/caddoc`](./cadpad/caddoc) | Thread-safe Lua SDF buffer with undo/redo, sandboxed `gopher-lua` + full `gsdf` (`Builder`, `ms2.PolygonBuilder` sketches, `forge/threads` ISO/UTS/Acme/NPT fasteners, `forge/textsdf` ISO-3098 lettering), multi-part GLSL→WGSL transpiler (`naga`-validated), WebGPU 3D sphere-tracing & 2D slice shaders, CPU mesh fallback, binary STL export, and `lua_*` Fantasy tools. |
 | [`cadpad/presets`](./cadpad/presets) | Embedded Nebula YAML patches: `cadpad-small.yaml`, `cadpad-vision-loop.yaml` (with 2×2 `cad-sheet` → `gate` → `vision` critic), `cadpad-showdown.yaml` (dual-model 3D A/B), and `cadpad-shader-fx.yaml` (`gpu/sdf-raymarch@1` → `gpu/shader@1` blueprint post-FX). |
 | [`cmd/svgpad`](./cmd/svgpad) | Interactive `svgpad` launcher (Experience Mode + `--studio` patchbay), `--mcp-listen` live co-editing bridge, `--mcp-stdio` server, and `--demo` headless verifier. |
 | [`svgpad/app`](./svgpad/app) | Declarative `ntlayout` Experience shell (`experience.ntlayout.json`), responsive Kitty/half-block SVG stage (`Image` / `SVG` / `Split`), live agent/graph activity stream, prompt bar, `?` help modal, and `Ctrl+G` Studio patchbay switching. |

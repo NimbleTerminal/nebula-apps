@@ -20,7 +20,7 @@ func CADDocDescriptor() nebula.NodeDescriptor {
 	return nebula.NodeDescriptor{
 		TypeDef: nodegraph.TypeDef{
 			ID:          CADDocID,
-			Description: "Sandboxed gopher-lua + simplesdf CAD evaluator with undo/redo revision history, emitting typed scene<sdf> geometry, validated Lua code, console logs, and repair diagnostics.",
+			Description: "Sandboxed gopher-lua + gsdf CAD evaluator (including forge/threads, forge/textsdf, and PolygonBuilder sketches) with undo/redo revision history, emitting typed scene<sdf> geometry, validated Lua code, console logs, and repair diagnostics.",
 			Inlets: []nodegraph.PortDef{
 				{Name: "lua", Type: nodegraph.TypeString, Description: "Candidate Lua CAD script (or markdown-fenced response) to evaluate and commit (hot)."},
 				{Name: "undo", Type: nodegraph.TypeEvent, Description: "Reverts to the previous valid CAD revision and re-emits scene<sdf> + lua (hot)."},

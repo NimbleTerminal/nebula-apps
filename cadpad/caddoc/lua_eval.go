@@ -1,6 +1,8 @@
-// Package caddoc implements sandboxed Lua SDF evaluation, GLSL-to-WGSL shader
-// transpilation, CPU octree mesh extraction, orthographic cross-sections,
-// 4-view contact sheets, STL export, and LLM tool/prompt helpers for cadpad.
+// Package caddoc implements sandboxed Lua SDF evaluation (binding the full
+// github.com/soypat/gsdf 2D/3D CAD builder, ms2.PolygonBuilder sketcher,
+// forge/threads mechanical fasteners, and forge/textsdf ISO-3098 lettering),
+// GLSL-to-WGSL shader transpilation, CPU octree mesh extraction, orthographic
+// cross-sections, 4-view contact sheets, STL export, and LLM tool helpers.
 package caddoc
 
 import (
@@ -15,10 +17,12 @@ import (
 	"time"
 
 	"github.com/chewxy/math32"
+	"github.com/soypat/geometry/ms2"
 	"github.com/soypat/geometry/ms3"
+	"github.com/soypat/gsdf/forge/threads"
+	"github.com/soypat/gsdf/glbuild"
 	"github.com/soypat/gsdf/gleval"
 	"github.com/soypat/gsdf/glrender"
-	"github.com/soypat/gsdf/gsdfaux/simplesdf"
 	lua "github.com/yuin/gopher-lua"
 
 	"nimbleterminal.dev/nebula"
@@ -39,11 +43,8 @@ const (
 	defaultPreviewMeshDivisions = 48
 )
 
-var (
-	// DefaultPartColor is cadpad's signature CAD cyan-ice surface tint.
-	DefaultPartColor = color.NRGBA{R: 217, G: 242, B: 255, A: 255}
-	evalGlobalMu     sync.Mutex // guards simplesdf's package-global error accumulator
-)
+// DefaultPartColor is cadpad's signature CAD cyan-ice surface tint.
+var DefaultPartColor = color.NRGBA{R: 217, G: 242, B: 255, A: 255}
 
 // PartMeta summarizes one registered 3D SDF part for JSON telemetry and UI inspection.
 type PartMeta struct {
@@ -68,7 +69,7 @@ type Metadata struct {
 // its pre-validated bounding box, and a lazy cached triangle mesh.
 type Part struct {
 	Name     string
-	SDF      simplesdf.SDF3
+	SDF      SDF3
 	ColorHex string
 	Color    color.NRGBA
 	Bounds   ms3.Box
@@ -234,7 +235,7 @@ func trianglesToNT3DGeometry(tris []ms3.Triangle, tint color.NRGBA) nt3d.Geometr
 }
 
 // MeshSDF marches s3 to a triangle mesh via gsdf's octree mesher.
-func MeshSDF(s3 simplesdf.SDF3, cubeResolution float32) ([]ms3.Triangle, error) {
+func MeshSDF(s3 SDF3, cubeResolution float32) ([]ms3.Triangle, error) {
 	if s3.Shader() == nil {
 		return nil, fmt.Errorf("nil SDF3 shader")
 	}
@@ -263,8 +264,9 @@ func MeshSDF(s3 simplesdf.SDF3, cubeResolution float32) ([]ms3.Triangle, error) 
 }
 
 // EvaluateLua executes script inside cadpad's capability-free Lua sandbox
-// (5s timeout, no OS/IO/filesystem access, bounded print capture) and validates
-// that at least one finite, error-free SDF3 part was registered via sdf.register.
+// (5s timeout, isolated per-VM gsdf.Builder, no OS/IO/filesystem access,
+// bounded print capture) and validates that at least one finite, error-free
+// SDF3 part was registered via sdf.register.
 func EvaluateLua(ctx context.Context, script string) (*Document, error) {
 	trimmed := strings.TrimSpace(script)
 	if trimmed == "" {
@@ -277,10 +279,6 @@ func EvaluateLua(ctx context.Context, script string) (*Document, error) {
 		ctx = context.Background()
 	}
 
-	evalGlobalMu.Lock()
-	defer evalGlobalMu.Unlock()
-	simplesdf.ClearErrors()
-
 	L := lua.NewState(lua.Options{
 		SkipOpenLibs:  true,
 		CallStackSize: 256,
@@ -290,10 +288,11 @@ func EvaluateLua(ctx context.Context, script string) (*Document, error) {
 	openSafeLuaLibs(L)
 
 	var (
-		console    strings.Builder
-		truncated  bool
-		order      []string
-		byName     = make(map[string]*stagedPart)
+		bld       = NewSDFBuilder()
+		console   strings.Builder
+		truncated bool
+		order     []string
+		byName    = make(map[string]*stagedPart)
 	)
 
 	L.SetGlobal("print", L.NewFunction(func(L *lua.LState) int {
@@ -319,7 +318,7 @@ func EvaluateLua(ctx context.Context, script string) (*Document, error) {
 		return 0
 	}))
 
-	installSDFModule(L, func(name string, s simplesdf.SDF3, colHex string, col color.NRGBA) error {
+	installSDFModule(L, bld, func(name string, s SDF3, colHex string, col color.NRGBA) error {
 		name = strings.TrimSpace(name)
 		if name == "" {
 			return fmt.Errorf("sdf.register: part name must not be empty")
@@ -329,6 +328,11 @@ func EvaluateLua(ctx context.Context, script string) (*Document, error) {
 				return fmt.Errorf("sdf.register: exceeded maximum of %d parts", MaxRegisteredParts)
 			}
 			order = append(order, name)
+		}
+		sh := s.Shader()
+		if sh != nil {
+			_ = glbuild.ShortenNames3D(&sh, 32)
+			s = NewSDF3(sh)
 		}
 		byName[name] = &stagedPart{
 			name:     name,
@@ -364,9 +368,9 @@ func EvaluateLua(ctx context.Context, script string) (*Document, error) {
 		}
 		return nil, fmt.Errorf("Lua runtime error: %w", err)
 	}
-	if sdfErr := simplesdf.Err(); sdfErr != nil {
-		simplesdf.ClearErrors()
-		return nil, fmt.Errorf("SDF construction error (check non-positive radii/dimensions): %w", sdfErr)
+	if sdfErr := bld.Raw().Err(); sdfErr != nil {
+		bld.Raw().ClearErrors()
+		return nil, fmt.Errorf("SDF construction error: %w", sdfErr)
 	}
 	if len(order) == 0 {
 		return nil, fmt.Errorf("Lua script finished without calling sdf.register(name, shape); register at least one 3D part")
@@ -444,9 +448,13 @@ func EvaluateLua(ctx context.Context, script string) (*Document, error) {
 
 type stagedPart struct {
 	name     string
-	sdf      simplesdf.SDF3
+	sdf      SDF3
 	colorHex string
 	color    color.NRGBA
+}
+
+type luaSketch struct {
+	poly ms2.PolygonBuilder
 }
 
 func isFiniteVec(v ms3.Vec) bool {
@@ -477,137 +485,721 @@ func openSafeLuaLibs(L *lua.LState) {
 	}
 }
 
-func installSDFModule(L *lua.LState, onRegister func(name string, s simplesdf.SDF3, colHex string, col color.NRGBA) error) {
-	mt := L.NewTypeMetatable("sdf3")
-	L.SetField(mt, "__index", L.SetFuncs(L.NewTable(), map[string]lua.LGFunction{
+func installSDFModule(
+	L *lua.LState,
+	bld *SDFBuilder,
+	onRegister func(name string, s SDF3, colHex string, col color.NRGBA) error,
+) {
+	must3D := func(L *lua.LState, s SDF3, err error) int {
+		if err != nil {
+			L.RaiseError("%v", err)
+			return 0
+		}
+		return pushLuaSDF3(L, s)
+	}
+	must2D := func(L *lua.LState, s SDF2, err error) int {
+		if err != nil {
+			L.RaiseError("%v", err)
+			return 0
+		}
+		return pushLuaSDF2(L, s)
+	}
+
+	// --- SDF3 Metatable ---
+	mt3 := L.NewTypeMetatable("sdf3")
+	translate3Fn := func(L *lua.LState) int {
+		s, err := bld.Translate3D(
+			checkLuaSDF3(L, 1),
+			float32(L.CheckNumber(2)),
+			float32(L.CheckNumber(3)),
+			float32(L.CheckNumber(4)),
+		)
+		return must3D(L, s, err)
+	}
+	mirror3Fn := func(L *lua.LState) int {
+		s, err := bld.Mirror3D(
+			checkLuaSDF3(L, 1),
+			L.OptBool(2, false),
+			L.OptBool(3, false),
+			L.OptBool(4, false),
+		)
+		return must3D(L, s, err)
+	}
+	L.SetField(mt3, "__index", L.SetFuncs(L.NewTable(), map[string]lua.LGFunction{
 		"union": func(L *lua.LState) int {
 			self := checkLuaSDF3(L, 1)
-			others := make([]simplesdf.SDF3, 0, L.GetTop()-1)
+			others := make([]SDF3, 0, max(0, L.GetTop()-1))
 			for i := 2; i <= L.GetTop(); i++ {
 				others = append(others, checkLuaSDF3(L, i))
 			}
-			return pushLuaSDF3(L, self.Union(others...))
+			s, err := bld.Union3D(self, others...)
+			return must3D(L, s, err)
+		},
+		"smooth_union": func(L *lua.LState) int {
+			self := checkLuaSDF3(L, 1)
+			k := float32(L.CheckNumber(2))
+			others := make([]SDF3, 0, max(0, L.GetTop()-2))
+			for i := 3; i <= L.GetTop(); i++ {
+				others = append(others, checkLuaSDF3(L, i))
+			}
+			s, err := bld.SmoothUnion3D(k, self, others...)
+			return must3D(L, s, err)
 		},
 		"diff": func(L *lua.LState) int {
-			return pushLuaSDF3(L, checkLuaSDF3(L, 1).Diff(checkLuaSDF3(L, 2)))
+			s, err := bld.Diff3D(checkLuaSDF3(L, 1), checkLuaSDF3(L, 2))
+			return must3D(L, s, err)
+		},
+		"smooth_diff": func(L *lua.LState) int {
+			s, err := bld.SmoothDiff3D(float32(L.CheckNumber(2)), checkLuaSDF3(L, 1), checkLuaSDF3(L, 3))
+			return must3D(L, s, err)
 		},
 		"intersect": func(L *lua.LState) int {
-			return pushLuaSDF3(L, checkLuaSDF3(L, 1).Intersect(checkLuaSDF3(L, 2)))
+			s, err := bld.Intersect3D(checkLuaSDF3(L, 1), checkLuaSDF3(L, 2))
+			return must3D(L, s, err)
+		},
+		"smooth_intersect": func(L *lua.LState) int {
+			s, err := bld.SmoothIntersect3D(float32(L.CheckNumber(2)), checkLuaSDF3(L, 1), checkLuaSDF3(L, 3))
+			return must3D(L, s, err)
 		},
 		"xor": func(L *lua.LState) int {
-			return pushLuaSDF3(L, checkLuaSDF3(L, 1).Xor(checkLuaSDF3(L, 2)))
+			s, err := bld.Xor3D(checkLuaSDF3(L, 1), checkLuaSDF3(L, 2))
+			return must3D(L, s, err)
 		},
 		"k": func(L *lua.LState) int {
-			return pushLuaSDF3(L, checkLuaSDF3(L, 1).K(float64(L.CheckNumber(2))))
+			k := float32(L.CheckNumber(2))
+			if k < 0 || math32.IsNaN(k) || math32.IsInf(k, 0) {
+				L.ArgError(2, "blend radius k must be >= 0")
+				return 0
+			}
+			return pushLuaSDF3(L, checkLuaSDF3(L, 1).WithK(k))
 		},
-		"translate": func(L *lua.LState) int {
-			return pushLuaSDF3(L, checkLuaSDF3(L, 1).Translate(
-				float64(L.CheckNumber(2)),
-				float64(L.CheckNumber(3)),
-				float64(L.CheckNumber(4)),
-			))
-		},
+		"translate": translate3Fn,
+		"move":      translate3Fn,
 		"scale": func(L *lua.LState) int {
-			return pushLuaSDF3(L, checkLuaSDF3(L, 1).Scale(float64(L.CheckNumber(2))))
+			s, err := bld.Scale3D(checkLuaSDF3(L, 1), float32(L.CheckNumber(2)))
+			return must3D(L, s, err)
 		},
 		"rotate": func(L *lua.LState) int {
-			return pushLuaSDF3(L, checkLuaSDF3(L, 1).Rotate(
-				float64(L.CheckNumber(2)),
-				float64(L.CheckNumber(3)),
-				float64(L.CheckNumber(4)),
-				float64(L.CheckNumber(5)),
-			))
+			s, err := bld.Rotate3D(
+				checkLuaSDF3(L, 1),
+				float32(L.CheckNumber(2)),
+				ms3.Vec{
+					X: float32(L.CheckNumber(3)),
+					Y: float32(L.CheckNumber(4)),
+					Z: float32(L.CheckNumber(5)),
+				},
+			)
+			return must3D(L, s, err)
 		},
 		"rotate_x": func(L *lua.LState) int {
-			return pushLuaSDF3(L, checkLuaSDF3(L, 1).RotateX(float64(L.CheckNumber(2))))
+			s, err := bld.Rotate3D(checkLuaSDF3(L, 1), float32(L.CheckNumber(2)), ms3.Vec{X: 1})
+			return must3D(L, s, err)
 		},
 		"rotate_y": func(L *lua.LState) int {
-			return pushLuaSDF3(L, checkLuaSDF3(L, 1).RotateY(float64(L.CheckNumber(2))))
+			s, err := bld.Rotate3D(checkLuaSDF3(L, 1), float32(L.CheckNumber(2)), ms3.Vec{Y: 1})
+			return must3D(L, s, err)
 		},
 		"rotate_z": func(L *lua.LState) int {
-			return pushLuaSDF3(L, checkLuaSDF3(L, 1).RotateZ(float64(L.CheckNumber(2))))
+			s, err := bld.Rotate3D(checkLuaSDF3(L, 1), float32(L.CheckNumber(2)), ms3.Vec{Z: 1})
+			return must3D(L, s, err)
+		},
+		"mirror":   mirror3Fn,
+		"symmetry": mirror3Fn,
+		"transform": func(L *lua.LState) int {
+			self := checkLuaSDF3(L, 1)
+			m := checkLuaMat4(L, 2)
+			s, err := bld.Transform3D(self, m)
+			return must3D(L, s, err)
 		},
 		"offset": func(L *lua.LState) int {
-			return pushLuaSDF3(L, checkLuaSDF3(L, 1).Offset(float64(L.CheckNumber(2))))
+			s, err := bld.Offset3D(checkLuaSDF3(L, 1), float32(L.CheckNumber(2)))
+			return must3D(L, s, err)
 		},
 		"shell": func(L *lua.LState) int {
-			return pushLuaSDF3(L, checkLuaSDF3(L, 1).Shell(float64(L.CheckNumber(2))))
+			s, err := bld.Shell3D(checkLuaSDF3(L, 1), float32(L.CheckNumber(2)))
+			return must3D(L, s, err)
 		},
 		"elongate": func(L *lua.LState) int {
-			return pushLuaSDF3(L, checkLuaSDF3(L, 1).Elongate(
-				float64(L.CheckNumber(2)),
-				float64(L.CheckNumber(3)),
-				float64(L.CheckNumber(4)),
-			))
+			s, err := bld.Elongate3D(
+				checkLuaSDF3(L, 1),
+				float32(L.CheckNumber(2)),
+				float32(L.CheckNumber(3)),
+				float32(L.CheckNumber(4)),
+			)
+			return must3D(L, s, err)
+		},
+		"twist": func(L *lua.LState) int {
+			s, err := bld.Twist3D(checkLuaSDF3(L, 1), float32(L.CheckNumber(2)))
+			return must3D(L, s, err)
+		},
+		"array": func(L *lua.LState) int {
+			s, err := bld.Array3D(
+				checkLuaSDF3(L, 1),
+				L.CheckInt(2), L.CheckInt(3), L.CheckInt(4),
+				float32(L.CheckNumber(5)), float32(L.CheckNumber(6)), float32(L.CheckNumber(7)),
+			)
+			return must3D(L, s, err)
+		},
+		"circ_array": func(L *lua.LState) int {
+			self := checkLuaSDF3(L, 1)
+			count := L.CheckInt(2)
+			div := L.OptInt(3, count)
+			s, err := bld.CircArray3D(self, count, div)
+			return must3D(L, s, err)
+		},
+		"ground": func(L *lua.LState) int {
+			self := checkLuaSDF3(L, 1)
+			z0 := float32(L.OptNumber(2, 0))
+			bb := self.Bounds()
+			s, err := bld.Translate3D(self, 0, 0, z0-bb.Min.Z)
+			return must3D(L, s, err)
+		},
+		"center_xy": func(L *lua.LState) int {
+			self := checkLuaSDF3(L, 1)
+			c := self.Bounds().Center()
+			s, err := bld.Translate3D(self, -c.X, -c.Y, 0)
+			return must3D(L, s, err)
+		},
+		"bounds": func(L *lua.LState) int {
+			return pushLuaBox3(L, checkLuaSDF3(L, 1).Bounds())
+		},
+		"size": func(L *lua.LState) int {
+			sz := checkLuaSDF3(L, 1).Bounds().Size()
+			L.Push(lua.LNumber(sz.X))
+			L.Push(lua.LNumber(sz.Y))
+			L.Push(lua.LNumber(sz.Z))
+			return 3
+		},
+		"center": func(L *lua.LState) int {
+			c := checkLuaSDF3(L, 1).Bounds().Center()
+			L.Push(lua.LNumber(c.X))
+			L.Push(lua.LNumber(c.Y))
+			L.Push(lua.LNumber(c.Z))
+			return 3
 		},
 	}))
 
+	// --- SDF2 Metatable ---
+	mt2 := L.NewTypeMetatable("sdf2")
+	translate2Fn := func(L *lua.LState) int {
+		s, err := bld.Translate2D(
+			checkLuaSDF2(L, 1),
+			float32(L.CheckNumber(2)),
+			float32(L.CheckNumber(3)),
+		)
+		return must2D(L, s, err)
+	}
+	mirror2Fn := func(L *lua.LState) int {
+		s, err := bld.Mirror2D(checkLuaSDF2(L, 1), L.OptBool(2, false), L.OptBool(3, false))
+		return must2D(L, s, err)
+	}
+	shell2Fn := func(L *lua.LState) int {
+		s, err := bld.Shell2D(checkLuaSDF2(L, 1), float32(L.CheckNumber(2)))
+		return must2D(L, s, err)
+	}
+	L.SetField(mt2, "__index", L.SetFuncs(L.NewTable(), map[string]lua.LGFunction{
+		"union": func(L *lua.LState) int {
+			self := checkLuaSDF2(L, 1)
+			others := make([]SDF2, 0, max(0, L.GetTop()-1))
+			for i := 2; i <= L.GetTop(); i++ {
+				others = append(others, checkLuaSDF2(L, i))
+			}
+			s, err := bld.Union2D(self, others...)
+			return must2D(L, s, err)
+		},
+		"diff": func(L *lua.LState) int {
+			s, err := bld.Diff2D(checkLuaSDF2(L, 1), checkLuaSDF2(L, 2))
+			return must2D(L, s, err)
+		},
+		"intersect": func(L *lua.LState) int {
+			s, err := bld.Intersect2D(checkLuaSDF2(L, 1), checkLuaSDF2(L, 2))
+			return must2D(L, s, err)
+		},
+		"xor": func(L *lua.LState) int {
+			s, err := bld.Xor2D(checkLuaSDF2(L, 1), checkLuaSDF2(L, 2))
+			return must2D(L, s, err)
+		},
+		"translate": translate2Fn,
+		"move":      translate2Fn,
+		"scale": func(L *lua.LState) int {
+			s, err := bld.Scale2D(checkLuaSDF2(L, 1), float32(L.CheckNumber(2)))
+			return must2D(L, s, err)
+		},
+		"rotate": func(L *lua.LState) int {
+			s, err := bld.Rotate2D(checkLuaSDF2(L, 1), float32(L.CheckNumber(2)))
+			return must2D(L, s, err)
+		},
+		"mirror":   mirror2Fn,
+		"symmetry": mirror2Fn,
+		"offset": func(L *lua.LState) int {
+			s, err := bld.Offset2D(checkLuaSDF2(L, 1), float32(L.CheckNumber(2)))
+			return must2D(L, s, err)
+		},
+		"shell":   shell2Fn,
+		"annulus": shell2Fn,
+		"elongate": func(L *lua.LState) int {
+			s, err := bld.Elongate2D(checkLuaSDF2(L, 1), float32(L.CheckNumber(2)), float32(L.CheckNumber(3)))
+			return must2D(L, s, err)
+		},
+		"array": func(L *lua.LState) int {
+			s, err := bld.Array2D(
+				checkLuaSDF2(L, 1),
+				L.CheckInt(2), L.CheckInt(3),
+				float32(L.CheckNumber(4)), float32(L.CheckNumber(5)),
+			)
+			return must2D(L, s, err)
+		},
+		"circ_array": func(L *lua.LState) int {
+			self := checkLuaSDF2(L, 1)
+			count := L.CheckInt(2)
+			div := L.OptInt(3, count)
+			s, err := bld.CircArray2D(self, count, div)
+			return must2D(L, s, err)
+		},
+		"extrude": func(L *lua.LState) int {
+			s, err := bld.Extrude(checkLuaSDF2(L, 1), float32(L.CheckNumber(2)))
+			return must3D(L, s, err)
+		},
+		"revolve": func(L *lua.LState) int {
+			s, err := bld.Revolve(checkLuaSDF2(L, 1), float32(L.OptNumber(2, 0)))
+			return must3D(L, s, err)
+		},
+		"bounds": func(L *lua.LState) int {
+			return pushLuaBox2(L, checkLuaSDF2(L, 1).Bounds())
+		},
+		"size": func(L *lua.LState) int {
+			sz := checkLuaSDF2(L, 1).Bounds().Size()
+			L.Push(lua.LNumber(sz.X))
+			L.Push(lua.LNumber(sz.Y))
+			return 2
+		},
+		"center": func(L *lua.LState) int {
+			c := checkLuaSDF2(L, 1).Bounds().Center()
+			L.Push(lua.LNumber(c.X))
+			L.Push(lua.LNumber(c.Y))
+			return 2
+		},
+	}))
+
+	// --- ms2.PolygonBuilder Sketch Metatable ---
+	mtSketch := L.NewTypeMetatable("sdf_sketch")
+	L.SetField(mtSketch, "__index", L.SetFuncs(L.NewTable(), map[string]lua.LGFunction{
+		"xy": func(L *lua.LState) int {
+			sk := checkLuaSketch(L, 1)
+			sk.poly.AddXY(float32(L.CheckNumber(2)), float32(L.CheckNumber(3)))
+			L.Push(L.Get(1))
+			return 1
+		},
+		"rel_xy": func(L *lua.LState) int {
+			sk := checkLuaSketch(L, 1)
+			sk.poly.AddRelativeXY(float32(L.CheckNumber(2)), float32(L.CheckNumber(3)))
+			L.Push(L.Get(1))
+			return 1
+		},
+		"polar": func(L *lua.LState) int {
+			sk := checkLuaSketch(L, 1)
+			sk.poly.AddPolarRTheta(float32(L.CheckNumber(2)), float32(L.CheckNumber(3)))
+			L.Push(L.Get(1))
+			return 1
+		},
+		"nagon": func(L *lua.LState) int {
+			sk := checkLuaSketch(L, 1)
+			n := L.CheckInt(2)
+			r := float32(L.CheckNumber(3))
+			smoothR := float32(L.OptNumber(4, 0))
+			facets := L.OptInt(5, 5)
+			if smoothR > 0 {
+				sk.poly.NagonSmoothed(n, r, facets, smoothR)
+			} else {
+				sk.poly.Nagon(n, r)
+			}
+			L.Push(L.Get(1))
+			return 1
+		},
+		"smooth": func(L *lua.LState) int {
+			sk := checkLuaSketch(L, 1)
+			cp := sk.poly.Last()
+			if cp == nil {
+				L.RaiseError("sketch:smooth called before adding a vertex")
+				return 0
+			}
+			cp.Smooth(float32(L.CheckNumber(2)), L.OptInt(3, 5))
+			L.Push(L.Get(1))
+			return 1
+		},
+		"arc": func(L *lua.LState) int {
+			sk := checkLuaSketch(L, 1)
+			cp := sk.poly.Last()
+			if cp == nil {
+				L.RaiseError("sketch:arc called before adding a vertex")
+				return 0
+			}
+			cp.Arc(float32(L.CheckNumber(2)), L.OptInt(3, 8))
+			L.Push(L.Get(1))
+			return 1
+		},
+		"chamfer": func(L *lua.LState) int {
+			sk := checkLuaSketch(L, 1)
+			cp := sk.poly.Last()
+			if cp == nil {
+				L.RaiseError("sketch:chamfer called before adding a vertex")
+				return 0
+			}
+			cp.Chamfer(float32(L.CheckNumber(2)))
+			L.Push(L.Get(1))
+			return 1
+		},
+		"drop_last": func(L *lua.LState) int {
+			sk := checkLuaSketch(L, 1)
+			sk.poly.DropLast()
+			L.Push(L.Get(1))
+			return 1
+		},
+		"clockwise": func(L *lua.LState) int {
+			sk := checkLuaSketch(L, 1)
+			L.Push(lua.LBool(sk.poly.IsClockwise()))
+			return 1
+		},
+		"vertices": func(L *lua.LState) int {
+			sk := checkLuaSketch(L, 1)
+			vecs, err := sk.poly.AppendVecs(nil)
+			if err != nil {
+				L.RaiseError("sketch:vertices: %v", err)
+				return 0
+			}
+			tbl := L.NewTable()
+			for i, v := range vecs {
+				pt := L.NewTable()
+				pt.RawSetInt(1, lua.LNumber(v.X))
+				pt.RawSetInt(2, lua.LNumber(v.Y))
+				tbl.RawSetInt(i+1, pt)
+			}
+			L.Push(tbl)
+			return 1
+		},
+		"polygon": func(L *lua.LState) int {
+			sk := checkLuaSketch(L, 1)
+			vecs, err := sk.poly.AppendVecs(nil)
+			if err != nil {
+				L.RaiseError("sketch:polygon: %v", err)
+				return 0
+			}
+			s, pErr := bld.Polygon(vecs)
+			return must2D(L, s, pErr)
+		},
+	}))
+
+	// --- Module-level Constructors (3D, 2D, Sketch, Text, Threads/Fasteners) ---
+	hexPrismFn := func(L *lua.LState) int {
+		s, err := bld.HexPrism(float32(L.CheckNumber(1)), float32(L.CheckNumber(2)))
+		return must3D(L, s, err)
+	}
+	triPrismFn := func(L *lua.LState) int {
+		s, err := bld.TriPrism(float32(L.CheckNumber(1)), float32(L.CheckNumber(2)))
+		return must3D(L, s, err)
+	}
+	boxFrameFn := func(L *lua.LState) int {
+		s, err := bld.BoxFrame(
+			float32(L.CheckNumber(1)),
+			float32(L.CheckNumber(2)),
+			float32(L.CheckNumber(3)),
+			float32(L.CheckNumber(4)),
+		)
+		return must3D(L, s, err)
+	}
+	triangle2DFn := func(L *lua.LState) int {
+		s, err := bld.Triangle2D(float32(L.CheckNumber(1)))
+		return must2D(L, s, err)
+	}
+
 	mod := L.SetFuncs(L.NewTable(), map[string]lua.LGFunction{
+		// 3D Primitives
 		"sphere": func(L *lua.LState) int {
-			return pushLuaSDF3(L, simplesdf.Sphere(float64(L.CheckNumber(1))))
+			s, err := bld.Sphere(float32(L.CheckNumber(1)))
+			return must3D(L, s, err)
 		},
 		"box": func(L *lua.LState) int {
-			x := float64(L.CheckNumber(1))
-			y := float64(L.CheckNumber(2))
-			z := float64(L.CheckNumber(3))
-			round := 0.0
-			if L.GetTop() >= 4 {
-				round = float64(L.CheckNumber(4))
-			}
-			return pushLuaSDF3(L, simplesdf.Box(x, y, z, round))
+			s, err := bld.Box(
+				float32(L.CheckNumber(1)),
+				float32(L.CheckNumber(2)),
+				float32(L.CheckNumber(3)),
+				float32(L.OptNumber(4, 0)),
+			)
+			return must3D(L, s, err)
 		},
 		"cylinder": func(L *lua.LState) int {
-			r := float64(L.CheckNumber(1))
-			h := float64(L.CheckNumber(2))
-			round := 0.0
-			if L.GetTop() >= 3 {
-				round = float64(L.CheckNumber(3))
-			}
-			return pushLuaSDF3(L, simplesdf.Cylinder(r, h, round))
+			s, err := bld.Cylinder(
+				float32(L.CheckNumber(1)),
+				float32(L.CheckNumber(2)),
+				float32(L.OptNumber(3, 0)),
+			)
+			return must3D(L, s, err)
 		},
 		"torus": func(L *lua.LState) int {
-			return pushLuaSDF3(L, simplesdf.Torus(float64(L.CheckNumber(1)), float64(L.CheckNumber(2))))
+			s, err := bld.Torus(float32(L.CheckNumber(1)), float32(L.CheckNumber(2)))
+			return must3D(L, s, err)
 		},
-		"hexprism": func(L *lua.LState) int {
-			return pushLuaSDF3(L, simplesdf.HexPrism(float64(L.CheckNumber(1)), float64(L.CheckNumber(2))))
-		},
-		"triprism": func(L *lua.LState) int {
-			return pushLuaSDF3(L, simplesdf.TriPrism(float64(L.CheckNumber(1)), float64(L.CheckNumber(2))))
-		},
-		"boxframe": func(L *lua.LState) int {
-			return pushLuaSDF3(L, simplesdf.BoxFrame(
-				float64(L.CheckNumber(1)),
-				float64(L.CheckNumber(2)),
-				float64(L.CheckNumber(3)),
-				float64(L.CheckNumber(4)),
-			))
-		},
-		"register": func(L *lua.LState) int {
-			name := L.CheckString(1)
-			s := checkLuaSDF3(L, 2)
-			rawCol := parseLuaColorArg(L, 3)
-			var (
-				normHex string
-				parsedC color.NRGBA
-				err     error
-			)
-			if rawCol != "" {
-				normHex, parsedC, err = ParseDisplayColor(rawCol)
-				if err != nil {
-					L.ArgError(3, err.Error())
+		"hex_prism": hexPrismFn,
+		"hexprism":  hexPrismFn,
+		"tri_prism": triPrismFn,
+		"triprism":  triPrismFn,
+		"box_frame": boxFrameFn,
+		"boxframe":  boxFrameFn,
+		"bounds_frame": func(L *lua.LState) int {
+			var bb ms3.Box
+			if ud, ok := L.Get(1).(*lua.LUserData); ok {
+				if s3, ok := ud.Value.(SDF3); ok {
+					bb = s3.Bounds()
+				} else {
+					L.ArgError(1, "expected sdf3 or min/max tables")
 					return 0
 				}
+			} else {
+				minV := checkLuaVec3Table(L, 1)
+				maxV := checkLuaVec3Table(L, 2)
+				bb = ms3.Box{Min: minV, Max: maxV}
 			}
-			if err := onRegister(name, s, normHex, parsedC); err != nil {
-				L.RaiseError("%v", err)
-			}
-			return 0
+			s, err := bld.BoundsBoxFrame(bb)
+			return must3D(L, s, err)
 		},
+
+		// 2D Primitives & Sketcher
+		"circle": func(L *lua.LState) int {
+			s, err := bld.Circle(float32(L.CheckNumber(1)))
+			return must2D(L, s, err)
+		},
+		"rect": func(L *lua.LState) int {
+			s, err := bld.Rect(
+				float32(L.CheckNumber(1)),
+				float32(L.CheckNumber(2)),
+				float32(L.OptNumber(3, 0)),
+			)
+			return must2D(L, s, err)
+		},
+		"hexagon": func(L *lua.LState) int {
+			s, err := bld.Hexagon(float32(L.CheckNumber(1)))
+			return must2D(L, s, err)
+		},
+		"octagon": func(L *lua.LState) int {
+			s, err := bld.Octagon(float32(L.CheckNumber(1)))
+			return must2D(L, s, err)
+		},
+		"triangle2d":  triangle2DFn,
+		"eq_triangle": triangle2DFn,
+		"diamond2d": func(L *lua.LState) int {
+			s, err := bld.Diamond2D(float32(L.CheckNumber(1)), float32(L.CheckNumber(2)))
+			return must2D(L, s, err)
+		},
+		"rounded_x": func(L *lua.LState) int {
+			s, err := bld.RoundedX2D(float32(L.CheckNumber(1)), float32(L.CheckNumber(2)))
+			return must2D(L, s, err)
+		},
+		"ellipse": func(L *lua.LState) int {
+			s, err := bld.Ellipse(float32(L.CheckNumber(1)), float32(L.CheckNumber(2)))
+			return must2D(L, s, err)
+		},
+		"arc": func(L *lua.LState) int {
+			s, err := bld.Arc(
+				float32(L.CheckNumber(1)),
+				float32(L.CheckNumber(2)),
+				float32(L.CheckNumber(3)),
+			)
+			return must2D(L, s, err)
+		},
+		"line2d": func(L *lua.LState) int {
+			s, err := bld.Line2D(
+				float32(L.CheckNumber(1)),
+				float32(L.CheckNumber(2)),
+				float32(L.CheckNumber(3)),
+				float32(L.CheckNumber(4)),
+				float32(L.CheckNumber(5)),
+			)
+			return must2D(L, s, err)
+		},
+		"lines2d": func(L *lua.LState) int {
+			segs := checkLuaLineSegments2D(L, 1)
+			width := float32(L.CheckNumber(2))
+			s, err := bld.Lines2D(segs, width)
+			return must2D(L, s, err)
+		},
+		"bezier2d": func(L *lua.LState) int {
+			a := ms2.Vec{X: float32(L.CheckNumber(1)), Y: float32(L.CheckNumber(2))}
+			ctrl := ms2.Vec{X: float32(L.CheckNumber(3)), Y: float32(L.CheckNumber(4))}
+			c := ms2.Vec{X: float32(L.CheckNumber(5)), Y: float32(L.CheckNumber(6))}
+			thick := float32(L.CheckNumber(7))
+			s, err := bld.Bezier2D(a, ctrl, c, thick)
+			return must2D(L, s, err)
+		},
+		"polygon": func(L *lua.LState) int {
+			verts := checkLuaVec2Slice(L, 1)
+			s, err := bld.Polygon(verts)
+			return must2D(L, s, err)
+		},
+		"sketch": func(L *lua.LState) int {
+			ud := L.NewUserData()
+			ud.Value = &luaSketch{}
+			L.SetMetatable(ud, L.GetTypeMetatable("sdf_sketch"))
+			L.Push(ud)
+			return 1
+		},
+
+		// forge/textsdf (ISO-3098 Technical Lettering)
+		"text": func(L *lua.LState) int {
+			txt := L.CheckString(1)
+			height := float32(10.0)
+			center := true
+			if L.GetTop() >= 2 {
+				switch arg2 := L.Get(2).(type) {
+				case lua.LNumber:
+					height = float32(arg2)
+				case *lua.LTable:
+					height = tableFloat32(arg2, "height", 10.0)
+					center = tableBool(arg2, "center", true)
+				}
+			}
+			s, err := bld.Text2D(txt, height, center)
+			return must2D(L, s, err)
+		},
+
+		// forge/threads (Screws, Bolts, Nuts, Heads, Knurling)
+		"thread_iso": func(L *lua.LState) int {
+			d, pitch, length, ext := parseISOThreadArgs(L)
+			s, err := bld.Screw(length, threads.ISO{D: d, P: pitch, Ext: ext})
+			return must3D(L, s, err)
+		},
+		"thread_uts": func(L *lua.LState) int {
+			d := float32(L.CheckNumber(1))
+			tpi := float32(L.CheckNumber(2))
+			length := float32(L.CheckNumber(3))
+			ext := L.OptBool(4, true)
+			s, err := bld.Screw(length, threads.UTS{D: d, TPI: tpi, Ext: ext})
+			return must3D(L, s, err)
+		},
+		"thread_acme": func(L *lua.LState) int {
+			d := float32(L.CheckNumber(1))
+			pitch := float32(L.CheckNumber(2))
+			length := float32(L.CheckNumber(3))
+			s, err := bld.Screw(length, threads.Acme{D: d, P: pitch})
+			return must3D(L, s, err)
+		},
+		"thread_npt": func(L *lua.LState) int {
+			nominal := float32(L.CheckNumber(1))
+			length := float32(L.CheckNumber(2))
+			var npt threads.NPT
+			if err := npt.SetFromNominal(nominal); err != nil {
+				L.RaiseError("thread_npt(%g): %v", nominal, err)
+				return 0
+			}
+			s, err := bld.Screw(length, npt)
+			return must3D(L, s, err)
+		},
+		"thread_ansi_buttress": func(L *lua.LState) int {
+			d := float32(L.CheckNumber(1))
+			pitch := float32(L.CheckNumber(2))
+			length := float32(L.CheckNumber(3))
+			s, err := bld.Screw(length, threads.ANSIButtress{D: d, P: pitch})
+			return must3D(L, s, err)
+		},
+		"thread_plastic_buttress": func(L *lua.LState) int {
+			d := float32(L.CheckNumber(1))
+			pitch := float32(L.CheckNumber(2))
+			length := float32(L.CheckNumber(3))
+			s, err := bld.Screw(length, threads.PlasticButtress{D: d, P: pitch})
+			return must3D(L, s, err)
+		},
+		"bolt": func(L *lua.LState) int {
+			tbl := L.CheckTable(1)
+			th := parseThreaderFromTable(L, tbl, true)
+			totalLen := tableFloat32(tbl, "total_length", tableFloat32(tbl, "length", 16.0))
+			shankLen := tableFloat32(tbl, "shank_length", totalLen*0.35)
+			tol := tableFloat32(tbl, "tolerance", 0)
+			style := parseNutStyle(tableString(tbl, "style", "hex"), threads.NutHex)
+			s, err := bld.Bolt(threads.BoltParams{
+				Thread:      th,
+				Style:       style,
+				Tolerance:   tol,
+				TotalLength: totalLen,
+				ShankLength: shankLen,
+			})
+			return must3D(L, s, err)
+		},
+		"nut": func(L *lua.LState) int {
+			tbl := L.CheckTable(1)
+			th := parseThreaderFromTable(L, tbl, false)
+			tol := tableFloat32(tbl, "tolerance", 0)
+			style := parseNutStyle(tableString(tbl, "style", "hex"), threads.NutHex)
+			s, err := bld.Nut(threads.NutParams{
+				Thread:    th,
+				Style:     style,
+				Tolerance: tol,
+			})
+			return must3D(L, s, err)
+		},
+		"hex_head": func(L *lua.LState) int {
+			r := float32(L.CheckNumber(1))
+			h := float32(L.CheckNumber(2))
+			roundNeg := L.OptBool(3, false)
+			roundPos := L.OptBool(4, true)
+			s, err := bld.HexHead(r, h, roundNeg, roundPos)
+			return must3D(L, s, err)
+		},
+		"knurl_head": func(L *lua.LState) int {
+			r := float32(L.CheckNumber(1))
+			h := float32(L.CheckNumber(2))
+			pitch := float32(L.OptNumber(3, lua.LNumber(r*0.25)))
+			s, err := bld.KnurledHead(r, h, pitch)
+			return must3D(L, s, err)
+		},
+		"knurl": func(L *lua.LState) int {
+			tbl := L.CheckTable(1)
+			radius := tableFloat32(tbl, "radius", 8.0)
+			length := tableFloat32(tbl, "length", 12.0)
+			pitch := tableFloat32(tbl, "pitch", radius*0.25)
+			height := tableFloat32(tbl, "height", pitch*0.3)
+			thetaDeg := tableFloat32(tbl, "theta_deg", 45.0)
+			thetaRad := tableFloat32(tbl, "theta", thetaDeg*math32.Pi/180.0)
+			s, err := bld.Knurl(threads.KnurlParams{
+				Length: length,
+				Radius: radius,
+				Pitch:  pitch,
+				Height: height,
+				Theta:  thetaRad,
+			})
+			return must3D(L, s, err)
+		},
+
+		// Part Registration (sdf.register / sdf.part)
+		"register": makeRegisterLuaFn(onRegister),
+		"part":     makeRegisterLuaFn(onRegister),
 	})
 	L.SetGlobal("sdf", mod)
 }
 
-func pushLuaSDF3(L *lua.LState, s simplesdf.SDF3) int {
+func makeRegisterLuaFn(onRegister func(name string, s SDF3, colHex string, col color.NRGBA) error) lua.LGFunction {
+	return func(L *lua.LState) int {
+		name := L.CheckString(1)
+		s := checkLuaSDF3(L, 2)
+		rawCol := parseLuaColorArg(L, 3)
+		var (
+			normHex string
+			parsedC color.NRGBA
+			err     error
+		)
+		if rawCol != "" {
+			normHex, parsedC, err = ParseDisplayColor(rawCol)
+			if err != nil {
+				L.ArgError(3, err.Error())
+				return 0
+			}
+		}
+		if err := onRegister(name, s, normHex, parsedC); err != nil {
+			L.RaiseError("%v", err)
+		}
+		return 0
+	}
+}
+
+func pushLuaSDF3(L *lua.LState, s SDF3) int {
 	ud := L.NewUserData()
 	ud.Value = s
 	L.SetMetatable(ud, L.GetTypeMetatable("sdf3"))
@@ -615,13 +1207,287 @@ func pushLuaSDF3(L *lua.LState, s simplesdf.SDF3) int {
 	return 1
 }
 
-func checkLuaSDF3(L *lua.LState, idx int) simplesdf.SDF3 {
+func checkLuaSDF3(L *lua.LState, idx int) SDF3 {
 	ud := L.CheckUserData(idx)
-	if s, ok := ud.Value.(simplesdf.SDF3); ok {
+	if s, ok := ud.Value.(SDF3); ok {
 		return s
 	}
-	L.ArgError(idx, "sdf3 expected")
-	return simplesdf.SDF3{}
+	L.ArgError(idx, "sdf3 expected (did you forget :extrude(h) or :revolve() on a 2D profile?)")
+	return SDF3{}
+}
+
+func pushLuaSDF2(L *lua.LState, s SDF2) int {
+	ud := L.NewUserData()
+	ud.Value = s
+	L.SetMetatable(ud, L.GetTypeMetatable("sdf2"))
+	L.Push(ud)
+	return 1
+}
+
+func checkLuaSDF2(L *lua.LState, idx int) SDF2 {
+	ud := L.CheckUserData(idx)
+	if s, ok := ud.Value.(SDF2); ok {
+		return s
+	}
+	L.ArgError(idx, "sdf2 2D profile expected")
+	return SDF2{}
+}
+
+func checkLuaSketch(L *lua.LState, idx int) *luaSketch {
+	ud := L.CheckUserData(idx)
+	if sk, ok := ud.Value.(*luaSketch); ok && sk != nil {
+		return sk
+	}
+	L.ArgError(idx, "sdf_sketch expected")
+	return &luaSketch{}
+}
+
+func pushLuaBox3(L *lua.LState, bb ms3.Box) int {
+	sz := bb.Size()
+	c := bb.Center()
+	tbl := L.NewTable()
+	tbl.RawSetString("min", newVec3LuaTable(L, bb.Min))
+	tbl.RawSetString("max", newVec3LuaTable(L, bb.Max))
+	tbl.RawSetString("size", newVec3LuaTable(L, sz))
+	tbl.RawSetString("center", newVec3LuaTable(L, c))
+	tbl.RawSetString("diag", lua.LNumber(bb.Diagonal()))
+	L.Push(tbl)
+	return 1
+}
+
+func newVec3LuaTable(L *lua.LState, v ms3.Vec) *lua.LTable {
+	t := L.NewTable()
+	t.RawSetInt(1, lua.LNumber(v.X))
+	t.RawSetInt(2, lua.LNumber(v.Y))
+	t.RawSetInt(3, lua.LNumber(v.Z))
+	t.RawSetString("x", lua.LNumber(v.X))
+	t.RawSetString("y", lua.LNumber(v.Y))
+	t.RawSetString("z", lua.LNumber(v.Z))
+	return t
+}
+
+func pushLuaBox2(L *lua.LState, bb ms2.Box) int {
+	sz := bb.Size()
+	c := bb.Center()
+	tbl := L.NewTable()
+	tbl.RawSetString("min", newVec2LuaTable(L, bb.Min))
+	tbl.RawSetString("max", newVec2LuaTable(L, bb.Max))
+	tbl.RawSetString("size", newVec2LuaTable(L, sz))
+	tbl.RawSetString("center", newVec2LuaTable(L, c))
+	tbl.RawSetString("diag", lua.LNumber(bb.Diagonal()))
+	L.Push(tbl)
+	return 1
+}
+
+func newVec2LuaTable(L *lua.LState, v ms2.Vec) *lua.LTable {
+	t := L.NewTable()
+	t.RawSetInt(1, lua.LNumber(v.X))
+	t.RawSetInt(2, lua.LNumber(v.Y))
+	t.RawSetString("x", lua.LNumber(v.X))
+	t.RawSetString("y", lua.LNumber(v.Y))
+	return t
+}
+
+func checkLuaVec2Slice(L *lua.LState, idx int) []ms2.Vec {
+	tbl := L.CheckTable(idx)
+	n := tbl.Len()
+	out := make([]ms2.Vec, 0, n)
+	for i := 1; i <= n; i++ {
+		pt, ok := tbl.RawGetInt(i).(*lua.LTable)
+		if !ok {
+			L.ArgError(idx, fmt.Sprintf("vertex[%d] must be {x, y}", i))
+			return nil
+		}
+		x, okX := luaTableCoord(pt, 1, "x")
+		y, okY := luaTableCoord(pt, 2, "y")
+		if !okX || !okY {
+			L.ArgError(idx, fmt.Sprintf("vertex[%d] missing numeric x/y", i))
+			return nil
+		}
+		out = append(out, ms2.Vec{X: x, Y: y})
+	}
+	return out
+}
+
+func checkLuaLineSegments2D(L *lua.LState, idx int) [][2]ms2.Vec {
+	tbl := L.CheckTable(idx)
+	n := tbl.Len()
+	if n == 0 {
+		L.ArgError(idx, "lines2d requires at least 2 segments or 3 polyline points")
+		return nil
+	}
+	first, ok := tbl.RawGetInt(1).(*lua.LTable)
+	if !ok {
+		L.ArgError(idx, "expected table of points {{x,y},...} or segments {{{x0,y0},{x1,y1}},...}")
+		return nil
+	}
+	// Detect segment pairs {{{x0,y0},{x1,y1}}, ...} vs polyline {{x0,y0},{x1,y1},{x2,y2},...}.
+	if _, nested := first.RawGetInt(1).(*lua.LTable); nested {
+		segs := make([][2]ms2.Vec, 0, n)
+		for i := 1; i <= n; i++ {
+			pair, ok := tbl.RawGetInt(i).(*lua.LTable)
+			if !ok {
+				L.ArgError(idx, fmt.Sprintf("segment[%d] must be {{x0,y0},{x1,y1}}", i))
+				return nil
+			}
+			p0, ok0 := pair.RawGetInt(1).(*lua.LTable)
+			p1, ok1 := pair.RawGetInt(2).(*lua.LTable)
+			if !ok0 || !ok1 {
+				L.ArgError(idx, fmt.Sprintf("segment[%d] must contain 2 point tables", i))
+				return nil
+			}
+			x0, okX0 := luaTableCoord(p0, 1, "x")
+			y0, okY0 := luaTableCoord(p0, 2, "y")
+			x1, okX1 := luaTableCoord(p1, 1, "x")
+			y1, okY1 := luaTableCoord(p1, 2, "y")
+			if !okX0 || !okY0 || !okX1 || !okY1 {
+				L.ArgError(idx, fmt.Sprintf("segment[%d] has non-numeric coordinates", i))
+				return nil
+			}
+			segs = append(segs, [2]ms2.Vec{{X: x0, Y: y0}, {X: x1, Y: y1}})
+		}
+		return segs
+	}
+
+	pts := checkLuaVec2Slice(L, idx)
+	if len(pts) < 3 {
+		// Note: gsdf.NewLines2D requires len(segments) >= 2; if 2 points are given,
+		// split at the midpoint so a 2-point polyline works seamlessly too.
+		if len(pts) == 2 {
+			mid := ms2.Scale(0.5, ms2.Add(pts[0], pts[1]))
+			return [][2]ms2.Vec{{pts[0], mid}, {mid, pts[1]}}
+		}
+		L.ArgError(idx, "lines2d polyline requires at least 2 points")
+		return nil
+	}
+	segs := make([][2]ms2.Vec, 0, len(pts)-1)
+	for i := 0; i < len(pts)-1; i++ {
+		segs = append(segs, [2]ms2.Vec{pts[i], pts[i+1]})
+	}
+	return segs
+}
+
+func checkLuaVec3Table(L *lua.LState, idx int) ms3.Vec {
+	tbl := L.CheckTable(idx)
+	x, okX := luaTableCoord(tbl, 1, "x")
+	y, okY := luaTableCoord(tbl, 2, "y")
+	z, okZ := luaTableCoord(tbl, 3, "z")
+	if !okX || !okY || !okZ {
+		L.ArgError(idx, "expected {x, y, z} numeric table")
+		return ms3.Vec{}
+	}
+	return ms3.Vec{X: x, Y: y, Z: z}
+}
+
+func checkLuaMat4(L *lua.LState, idx int) ms3.Mat4 {
+	tbl := L.CheckTable(idx)
+	if tbl.Len() != 16 {
+		L.ArgError(idx, "expected 16-element row-major 4x4 matrix table")
+		return ms3.Mat4{}
+	}
+	var vals [16]float32
+	for i := 0; i < 16; i++ {
+		n, ok := tbl.RawGetInt(i + 1).(lua.LNumber)
+		if !ok {
+			L.ArgError(idx, fmt.Sprintf("matrix[%d] must be a number", i+1))
+			return ms3.Mat4{}
+		}
+		vals[i] = float32(n)
+	}
+	return ms3.NewMat4(vals[:])
+}
+
+func luaTableCoord(tbl *lua.LTable, idx int, key string) (float32, bool) {
+	if v, ok := tbl.RawGetInt(idx).(lua.LNumber); ok {
+		return float32(v), true
+	}
+	if v, ok := tbl.RawGetString(key).(lua.LNumber); ok {
+		return float32(v), true
+	}
+	return 0, false
+}
+
+func parseISOThreadArgs(L *lua.LState) (d, pitch, length float32, ext bool) {
+	if tbl, ok := L.Get(1).(*lua.LTable); ok {
+		d = tableFloat32(tbl, "d", tableFloat32(tbl, "m", 6.0))
+		pitch = tableFloat32(tbl, "pitch", DefaultISOCoarsePitch(d))
+		length = tableFloat32(tbl, "length", 12.0)
+		ext = tableBool(tbl, "external", true)
+		return d, pitch, length, ext
+	}
+	d = float32(L.CheckNumber(1))
+	pitch = float32(L.CheckNumber(2))
+	length = float32(L.CheckNumber(3))
+	ext = L.OptBool(4, true)
+	return d, pitch, length, ext
+}
+
+func parseThreaderFromTable(L *lua.LState, tbl *lua.LTable, defaultExt bool) threads.Threader {
+	kind := strings.ToLower(tableString(tbl, "kind", "iso"))
+	d := tableFloat32(tbl, "d", tableFloat32(tbl, "m", 6.0))
+	ext := tableBool(tbl, "external", defaultExt)
+	switch kind {
+	case "iso", "metric", "":
+		pitch := tableFloat32(tbl, "pitch", DefaultISOCoarsePitch(d))
+		return threads.ISO{D: d, P: pitch, Ext: ext}
+	case "uts", "imperial":
+		tpi := tableFloat32(tbl, "tpi", 20.0)
+		return threads.UTS{D: d, TPI: tpi, Ext: ext}
+	case "acme":
+		pitch := tableFloat32(tbl, "pitch", max(float32(1.0), d*0.2))
+		return threads.Acme{D: d, P: pitch}
+	case "npt":
+		var npt threads.NPT
+		nom := tableFloat32(tbl, "nominal", d)
+		if err := npt.SetFromNominal(nom); err != nil {
+			L.RaiseError("npt nominal %g: %v", nom, err)
+			return nil
+		}
+		return npt
+	case "ansi_buttress":
+		pitch := tableFloat32(tbl, "pitch", DefaultISOCoarsePitch(d))
+		return threads.ANSIButtress{D: d, P: pitch}
+	case "plastic_buttress":
+		pitch := tableFloat32(tbl, "pitch", max(float32(1.5), d*0.15))
+		return threads.PlasticButtress{D: d, P: pitch}
+	default:
+		L.RaiseError("unsupported thread kind %q (expected iso, uts, acme, npt, ansi_buttress, or plastic_buttress)", kind)
+		return nil
+	}
+}
+
+func parseNutStyle(raw string, def threads.NutStyle) threads.NutStyle {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "hex":
+		return threads.NutHex
+	case "knurl", "knurled":
+		return threads.NutKnurl
+	case "circular", "round":
+		return threads.NutCircular
+	default:
+		return def
+	}
+}
+
+func tableFloat32(tbl *lua.LTable, key string, def float32) float32 {
+	if v, ok := tbl.RawGetString(key).(lua.LNumber); ok {
+		return float32(v)
+	}
+	return def
+}
+
+func tableBool(tbl *lua.LTable, key string, def bool) bool {
+	if v, ok := tbl.RawGetString(key).(lua.LBool); ok {
+		return bool(v)
+	}
+	return def
+}
+
+func tableString(tbl *lua.LTable, key, def string) string {
+	if v, ok := tbl.RawGetString(key).(lua.LString); ok {
+		return string(v)
+	}
+	return def
 }
 
 func parseLuaColorArg(L *lua.LState, idx int) string {

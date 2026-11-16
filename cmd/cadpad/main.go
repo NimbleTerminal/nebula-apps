@@ -1,6 +1,6 @@
 // Command cadpad launches an interactive 3D Lua SDF CAD modeling environment
 // and Nebula Studio node-graph patchbay powered by charm.land/fantasy,
-// simplesdf, WebGPU sphere-tracing, and ntlayout.
+// gsdf (including forge/threads & forge/textsdf), WebGPU sphere-tracing, and ntlayout.
 package main
 
 import (

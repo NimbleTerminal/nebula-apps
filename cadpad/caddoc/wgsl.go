@@ -5,12 +5,12 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/chewxy/math32"
 	"github.com/soypat/geometry/ms3"
 	"github.com/soypat/gsdf/glbuild"
-	"github.com/soypat/gsdf/gsdfaux/simplesdf"
 )
 
 const sdfRaymarchKernelTemplate = `
@@ -78,7 +78,7 @@ fn shadeBackdrop(dir: vec3<f32>) -> vec3<f32> {
 			let fade = exp(-tFloor / max(1.0, cam.farT * 0.55));
 			// Soft ambient shadow directly beneath the part on the CAD workplane
 			let dShadow = sdfDist(vec3<f32>(hit.x, hit.y, hit.z + cell * 0.18));
-			let ao = clamp(0.55 + 0.45 * clamp(dShadow / max(0.05, cell * 0.8), 0.0, 1.0), 0.45, 1.0);
+			let ao = clamp(0.55 + 0.45 * clamp(dShadow / max(0.05, cell * 0.8), 0.45, 1.0), 0.45, 1.0);
 			bg = bg * ao + vec3<f32>(0.16, 0.28, 0.44) * (line * 0.35 * fade);
 		}
 	}
@@ -364,7 +364,7 @@ func EncodeRaymarchUniformsForBounds(
 	return b
 }
 
-func generatePartGLSL(s simplesdf.SDF3) (string, error) {
+func generatePartGLSL(s SDF3) (string, error) {
 	var buf bytes.Buffer
 	prog := glbuild.NewDefaultProgrammer()
 	if _, _, _, err := prog.WriteSDFDecl(&buf, s.Shader()); err != nil {
@@ -374,17 +374,240 @@ func generatePartGLSL(s simplesdf.SDF3) (string, error) {
 }
 
 // -----------------------------------------------------------------------------
-// GLSL -> WGSL Transpiler (supporting multi-part function prefixing)
+// GLSL -> WGSL Transpiler (supporting full gsdf + glsllib + forge/threads/textsdf)
 // -----------------------------------------------------------------------------
+
+// Curated, naga-validated WGSL implementations of gsdf's glbuild/glsllib helpers.
+var gsdfBuiltinWGSL = map[string]string{
+	"gsdfBox3D": `fn %NAME%(p: vec3<f32>, x: f32, y: f32, z: f32, round: f32) -> f32 {
+	let dims = vec3<f32>(x, y, z);
+	let q = abs(p) - dims + round;
+	return length(max(q, vec3<f32>(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0) - round;
+}`,
+	"gsdfBoxFrame3D": `fn %NAME%(p_in: vec3<f32>, x: f32, y: f32, z: f32, thick: f32) -> f32 {
+	let dims = vec3<f32>(x, y, z);
+	let p = abs(p_in) - dims;
+	let q = abs(p + thick) - thick;
+	let a = length(max(vec3<f32>(p.x, q.y, q.z), vec3<f32>(0.0))) + min(max(p.x, max(q.y, q.z)), 0.0);
+	let b = length(max(vec3<f32>(q.x, p.y, q.z), vec3<f32>(0.0))) + min(max(q.x, max(p.y, q.z)), 0.0);
+	let c = length(max(vec3<f32>(q.x, q.y, p.z), vec3<f32>(0.0))) + min(max(q.x, max(q.y, p.z)), 0.0);
+	return min(min(a, b), c);
+}`,
+	"gsdfCylinder3D": `fn %NAME%(p_in: vec3<f32>, radius: f32, h: f32, round: f32) -> f32 {
+	let p = p_in.xzy;
+	let d = vec2<f32>(length(p.xz) - radius + round, abs(p.y) - h);
+	return min(max(d.x, d.y), 0.0) + length(max(d, vec2<f32>(0.0))) - round;
+}`,
+	"gsdfTorus3D": `fn %NAME%(p: vec3<f32>, t1: f32, t2: f32) -> f32 {
+	let q = vec2<f32>(length(p.xz) - t1, p.y);
+	return length(q) - t2;
+}`,
+	"gsdfHexagon3D": `fn %NAME%(p_in: vec3<f32>, side: f32, extrude: f32) -> f32 {
+	let h = vec2<f32>(side, extrude);
+	let k = vec3<f32>(-0.8660254038, 0.5, 0.57735);
+	var p = abs(p_in);
+	let proj = 2.0 * min(dot(k.xy, p.xy), 0.0) * k.xy;
+	p.x = p.x - proj.x;
+	p.y = p.y - proj.y;
+	let aux = p.xy - vec2<f32>(clamp(p.x, -k.z * h.x, k.z * h.x), h.x);
+	let d = vec2<f32>(length(aux) * sign(p.y - h.x), p.z - h.y);
+	return min(max(d.x, d.y), 0.0) + length(max(d, vec2<f32>(0.0)));
+}`,
+	"gsdfRect2D": `fn %NAME%(p: vec2<f32>, x: f32, y: f32) -> f32 {
+	let d = abs(p) - vec2<f32>(x, y);
+	return length(max(d, vec2<f32>(0.0))) + min(max(d.x, d.y), 0.0);
+}`,
+	"gsdfRectRound2D": `fn %NAME%(p: vec2<f32>, x: f32, y: f32, r: f32) -> f32 {
+	let d = abs(p) - vec2<f32>(x, y) + r;
+	return length(max(d, vec2<f32>(0.0))) + min(max(d.x, d.y), 0.0) - r;
+}`,
+	"gsdfHexagon2D": `fn %NAME%(p_in: vec2<f32>, r: f32) -> f32 {
+	let k = vec3<f32>(-0.8660254038, 0.5, 0.577350269);
+	var p = abs(p_in);
+	p = p - 2.0 * min(dot(k.xy, p), 0.0) * k.xy;
+	p = p - vec2<f32>(clamp(p.x, -k.z * r, k.z * r), r);
+	return length(p) * sign(p.y);
+}`,
+	"gsdfOctagon2D": `fn %NAME%(p_in: vec2<f32>, r: f32) -> f32 {
+	let k = vec3<f32>(-0.9238795325, 0.3826834323, 0.4142135623);
+	var p = abs(p_in);
+	p = p - 2.0 * min(dot(vec2<f32>(k.x, k.y), p), 0.0) * vec2<f32>(k.x, k.y);
+	p = p - 2.0 * min(dot(vec2<f32>(-k.x, k.y), p), 0.0) * vec2<f32>(-k.x, k.y);
+	p = p - vec2<f32>(clamp(p.x, -k.z * r, k.z * r), r);
+	return length(p) * sign(p.y);
+}`,
+	"gsdfEqTri": `fn %NAME%(p_in: vec2<f32>, h: f32) -> f32 {
+	let k = 1.7320508076;
+	var p = p_in;
+	p.x = abs(p.x) - h;
+	p.y = p.y + h / k;
+	if (p.x + k * p.y > 0.0) {
+		p = vec2<f32>(p.x - k * p.y, -k * p.x - p.y) / 2.0;
+	}
+	p.x = p.x - clamp(p.x, -2.0 * h, 0.0);
+	return -length(p) * sign(p.y);
+}`,
+	"gsdfDiamond2D": `fn %NAME%(p_in: vec2<f32>, x: f32, y: f32) -> f32 {
+	let b = vec2<f32>(x, y);
+	let p = abs(p_in);
+	let ndot = b.x * (b.x - 2.0 * p.x) - b.y * (b.y - 2.0 * p.y);
+	let h = clamp(ndot / dot(b, b), -1.0, 1.0);
+	let d = length(p - 0.5 * b * vec2<f32>(1.0 - h, 1.0 + h));
+	return d * sign(p.x * b.y + p.y * b.x - b.x * b.y);
+}`,
+	"gsdfRoundedX2D": `fn %NAME%(p_in: vec2<f32>, w: f32, r: f32) -> f32 {
+	let p = abs(p_in);
+	let m = min(p.x + p.y, w) * 0.5;
+	return length(p - vec2<f32>(m, m)) - r;
+}`,
+	"gsdfArc2D": `fn %NAME%(p_in: vec2<f32>, r: f32, t: f32, sinAngle: f32, cosAngle: f32) -> f32 {
+	let sc = vec2<f32>(sinAngle, cosAngle);
+	var p = p_in;
+	p.x = abs(p.x);
+	let d = select(abs(length(p) - r), length(p - sc * r), sc.y * p.x > sc.x * p.y);
+	return d - t;
+}`,
+	"gsdfLineSq2D": `fn %NAME%(p: vec2<f32>, v1v2: vec4<f32>) -> f32 {
+	let a = v1v2.xy;
+	let b = v1v2.zw;
+	let pa = p - a;
+	let ba = b - a;
+	let h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+	let dv = pa - ba * h;
+	return dot(dv, dv);
+}`,
+	"gsdfWinding": `fn %NAME%(p: vec2<f32>, v1: vec2<f32>, v2: vec2<f32>, d_s_in: vec2<f32>) -> vec2<f32> {
+	var d_s = d_s_in;
+	let e = v2 - v1;
+	let w = p - v1;
+	let b = w - e * clamp(dot(w, e) / dot(e, e), 0.0, 1.0);
+	d_s.x = min(d_s.x, dot(b, b));
+	let c0 = p.y >= v1.y;
+	let c1 = p.y < v2.y;
+	let c2 = e.x * w.y > e.y * w.x;
+	if ((c0 && c1 && c2) || (!c0 && !c1 && !c2)) {
+		d_s.y = -d_s.y;
+	}
+	return d_s;
+}`,
+	"gsdfPartialCircArray2D": `fn %NAME%(p: vec2<f32>, ncirc: f32, angle: f32, ninsm1: f32) -> vec4<f32> {
+	let pangle = atan2(p.y, p.x);
+	var i = floor(pangle / angle);
+	if (i < 0.0) {
+		i = ncirc + i;
+	}
+	var i0 = 0.0;
+	var i1 = 0.0;
+	if (i >= ninsm1) {
+		i0 = ninsm1;
+		i1 = 0.0;
+	} else {
+		i0 = i;
+		i1 = i + 1.0;
+	}
+	let c0 = cos(angle * i0);
+	let s0 = sin(angle * i0);
+	let p0 = mat2x2<f32>(c0, -s0, s0, c0) * p;
+	let c1 = cos(angle * i1);
+	let s1 = sin(angle * i1);
+	let p1 = mat2x2<f32>(c1, -s1, s1, c1) * p;
+	return vec4<f32>(p0.x, p0.y, p1.x, p1.y);
+}`,
+	"gsdfEllipse2D": `fn %NAME%(p_in: vec2<f32>, a: f32, b: f32) -> f32 {
+	var ab = vec2<f32>(a, b);
+	var p = abs(p_in);
+	if (p.x > p.y) {
+		p = p.yx;
+		ab = ab.yx;
+	}
+	let l = ab.y * ab.y - ab.x * ab.x;
+	let m = ab.x * p.x / l;
+	let m2 = m * m;
+	let n = ab.y * p.y / l;
+	let n2 = n * n;
+	let c = (m2 + n2 - 1.0) / 3.0;
+	let c3 = c * c * c;
+	let q = c3 + m2 * n2 * 2.0;
+	let d = c3 + m2 * n2;
+	let g = m + m * n2;
+	var co = 0.0;
+	if (d < 0.0) {
+		let h = acos(clamp(q / c3, -1.0, 1.0)) / 3.0;
+		let s = cos(h);
+		let t = sin(h) * sqrt(3.0);
+		let rx = sqrt(max(0.0, -c * (s + t + 2.0) + m2));
+		let ry = sqrt(max(0.0, -c * (s - t + 2.0) + m2));
+		co = (ry + sign(l) * rx + abs(g) / max(1e-12, rx * ry) - m) / 2.0;
+	} else {
+		let h = 2.0 * m * n * sqrt(d);
+		let s = sign(q + h) * pow(abs(q + h), 1.0 / 3.0);
+		let u = sign(q - h) * pow(abs(q - h), 1.0 / 3.0);
+		let rx = -s - u - c * 4.0 + 2.0 * m2;
+		let ry = (s - u) * sqrt(3.0);
+		let rm = sqrt(rx * rx + ry * ry);
+		co = (ry / sqrt(max(1e-12, rm - rx)) + 2.0 * g / max(1e-12, rm) - m) / 2.0;
+	}
+	let r = ab * vec2<f32>(co, sqrt(max(0.0, 1.0 - co * co)));
+	return length(r - p) * sign(p.y - r.y);
+}`,
+	"gsdfBezierQ2D": `fn %NAME%(p: vec2<f32>, A: vec2<f32>, B: vec2<f32>, C: vec2<f32>, thick: f32) -> f32 {
+	let a = B - A;
+	let b = A + C - 2.0 * B;
+	let c = a * 2.0;
+	let d = A - p;
+	let kk = 1.0 / max(1e-12, dot(b, b));
+	let kx = kk * dot(a, b);
+	let ky = kk * (2.0 * dot(a, a) + dot(d, b)) / 3.0;
+	let kz = kk * dot(d, a);
+	var res = 0.0;
+	let g = ky - kx * kx;
+	let q = kx * (2.0 * kx * kx - 3.0 * ky) + kz;
+	let g3 = g * g * g;
+	let q2 = q * q;
+	var h = q2 + 4.0 * g3;
+	if (h >= 0.0) {
+		h = sqrt(h);
+		var x = (vec2<f32>(h, -h) - vec2<f32>(q, q)) / 2.0;
+		if (abs(g) < 0.001) {
+			let k = (1.0 - g3 / max(1e-12, q2)) * g3 / select(q, 1e-6, abs(q) < 1e-6);
+			x = vec2<f32>(k, -k - q);
+		}
+		let uv = sign(x) * pow(abs(x), vec2<f32>(1.0 / 3.0, 1.0 / 3.0));
+		var t = uv.x + uv.y;
+		t = t - (t * (t * t + 3.0 * g) + q) / max(1e-12, 3.0 * t * t + 3.0 * g);
+		t = clamp(t - kx, 0.0, 1.0);
+		let w = d + (c + b * t) * t;
+		res = dot(w, w);
+	} else {
+		let z = sqrt(-g);
+		let aux = clamp(q / (g * z * 2.0), -1.0, 1.0);
+		let x = sqrt(max(0.0, 0.5 + 0.5 * aux));
+		let m = x * (x * (x * (x * -0.008972 + 0.039071) - 0.107074) + 0.576975) + 0.5;
+		let n = sqrt(max(0.0, 1.0 - m * m)) * sqrt(3.0);
+		let t = clamp(vec3<f32>(m + m, -n - m, n - m) * z - vec3<f32>(kx, kx, kx), vec3<f32>(0.0), vec3<f32>(1.0));
+		let qx = d + (c + b * t.x) * t.x;
+		let dx = dot(qx, qx);
+		let qy = d + (c + b * t.y) * t.y;
+		let dy = dot(qy, qy);
+		res = min(dx, dy);
+	}
+	return sqrt(max(0.0, res)) - thick;
+}`,
+}
 
 type glslFunc struct {
 	returnType string
+	origName   string
 	name       string
 	params     string
 	body       string
 }
 
 func transpileGLSLWithPrefix(glsl, prefix string) (string, string, error) {
+	// Reject SSBO buffer layout blocks gracefully (handled via CPU fallback if ever triggered).
+	if strings.Contains(glsl, "layout(std430") || strings.Contains(glsl, "buffer ") {
+		return "", "", fmt.Errorf("transpile: GLSL SSBO buffer blocks require FlagNoShaderBuffers")
+	}
 	funcs, err := splitGLSLFunctions(glsl)
 	if err != nil {
 		return "", "", err
@@ -396,15 +619,21 @@ func transpileGLSLWithPrefix(glsl, prefix string) (string, string, error) {
 	rename := make(map[string]string, len(funcs))
 	declared := make(map[string]bool, len(funcs)*2)
 	for _, f := range funcs {
-		prefixed := prefix + f.name
-		rename[f.name] = prefixed
-		declared[f.name] = true
+		prefixed := prefix + f.origName
+		rename[f.origName] = prefixed
+		declared[f.origName] = true
 		declared[prefixed] = true
 	}
 
 	var out strings.Builder
 	for _, f := range funcs {
-		f.name = rename[f.name]
+		f.name = rename[f.origName]
+		if tmpl, ok := gsdfBuiltinWGSL[f.origName]; ok {
+			out.WriteString(strings.ReplaceAll(tmpl, "%NAME%", f.name))
+			out.WriteByte('\n')
+			continue
+		}
+		f.body = preprocessGLSLBody(f.body)
 		f.body = replaceWholeWords(f.body, rename)
 		w, err := transpileGLSLFunction(f, declared)
 		if err != nil {
@@ -413,8 +642,48 @@ func transpileGLSLWithPrefix(glsl, prefix string) (string, string, error) {
 		out.WriteString(w)
 		out.WriteByte('\n')
 	}
-	topName := rename[funcs[len(funcs)-1].name]
+	topName := rename[funcs[len(funcs)-1].origName]
 	return out.String(), topName, nil
+}
+
+// preprocessGLSLBody strips // comments and expands local #define / #undef macros
+// (such as #define Pi in forge/threads.Screw and #undef points in lines2D).
+func preprocessGLSLBody(body string) string {
+	defines := make(map[string]string)
+	var out strings.Builder
+	for _, rawLine := range strings.Split(body, "\n") {
+		line := stripLineComment(rawLine)
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "#define ") {
+			rest := strings.TrimSpace(strings.TrimPrefix(trimmed, "#define "))
+			if sp := strings.IndexAny(rest, " \t"); sp > 0 {
+				k := strings.TrimSpace(rest[:sp])
+				v := strings.TrimSpace(rest[sp+1:])
+				if k != "" {
+					defines[k] = v
+				}
+			}
+			continue
+		}
+		if strings.HasPrefix(trimmed, "#undef ") {
+			k := strings.TrimSpace(strings.TrimPrefix(trimmed, "#undef "))
+			delete(defines, k)
+			continue
+		}
+		if len(defines) > 0 {
+			line = replaceWholeWords(line, defines)
+		}
+		out.WriteString(line)
+		out.WriteByte('\n')
+	}
+	return out.String()
+}
+
+func stripLineComment(line string) string {
+	if idx := strings.Index(line, "//"); idx >= 0 {
+		return line[:idx]
+	}
+	return line
 }
 
 func splitGLSLFunctions(glsl string) ([]glslFunc, error) {
@@ -424,6 +693,12 @@ func splitGLSLFunctions(glsl string) ([]glslFunc, error) {
 	for i < n {
 		for i < n && isSpace(glsl[i]) {
 			i++
+		}
+		if i+1 < n && glsl[i] == '/' && glsl[i+1] == '/' {
+			for i < n && glsl[i] != '\n' {
+				i++
+			}
+			continue
 		}
 		if i >= n {
 			break
@@ -491,6 +766,7 @@ func splitGLSLFunctions(glsl string) ([]glslFunc, error) {
 		i++
 		funcs = append(funcs, glslFunc{
 			returnType: returnType,
+			origName:   name,
 			name:       name,
 			params:     params,
 			body:       body,
@@ -499,21 +775,34 @@ func splitGLSLFunctions(glsl string) ([]glslFunc, error) {
 	return funcs, nil
 }
 
+type funcScope struct {
+	declared   map[string]bool
+	vars       map[string]string // varName -> GLSL base type ("float", "int", "vec2", "vec3", "vec4", ...)
+	arraySizes map[string]int
+}
+
 func transpileGLSLFunction(f glslFunc, declared map[string]bool) (string, error) {
 	retType, err := mapGLSLType(f.returnType)
 	if err != nil {
 		return "", fmt.Errorf("transpile %s: return type: %w", f.name, err)
 	}
-	mutated := assignedParams(f.body, paramNames(f.params))
+	pTypes := paramTypeMap(f.params)
+	pNames := make(map[string]bool, len(pTypes))
+	for k := range pTypes {
+		pNames[k] = true
+	}
+	mutated := assignedParams(f.body, pNames)
 	params, err := rewriteParams(f.params, mutated)
 	if err != nil {
 		return "", fmt.Errorf("transpile %s: %w", f.name, err)
 	}
-	scope := paramNames(f.params)
-	for name := range collectLocals(f.body) {
-		scope[name] = true
+
+	sc := &funcScope{
+		declared:   declared,
+		vars:       pTypes,
+		arraySizes: make(map[string]int),
 	}
-	body, err := rewriteBody(f.body, declared, scope)
+	body, err := rewriteBody(f.body, sc)
 	if err != nil {
 		return "", fmt.Errorf("transpile %s: %w", f.name, err)
 	}
@@ -570,6 +859,21 @@ func orderedParamNames(params string) []string {
 	return names
 }
 
+func paramTypeMap(params string) map[string]string {
+	out := make(map[string]string)
+	params = strings.TrimSpace(params)
+	if params == "" {
+		return out
+	}
+	for _, p := range strings.Split(params, ",") {
+		fields := strings.Fields(strings.TrimSpace(p))
+		if len(fields) == 2 {
+			out[fields[1]] = fields[0]
+		}
+	}
+	return out
+}
+
 func assignedParams(body string, params map[string]bool) map[string]bool {
 	assigned := make(map[string]bool)
 	toks := tokenize(body)
@@ -603,12 +907,16 @@ func mapGLSLType(t string) (string, error) {
 	switch t {
 	case "float":
 		return "f32", nil
+	case "int":
+		return "i32", nil
 	case "vec2":
 		return "vec2<f32>", nil
 	case "vec3":
 		return "vec3<f32>", nil
 	case "vec4":
 		return "vec4<f32>", nil
+	case "mat2":
+		return "mat2x2<f32>", nil
 	case "mat3":
 		return "mat3x3<f32>", nil
 	case "mat4":
@@ -618,52 +926,212 @@ func mapGLSLType(t string) (string, error) {
 	}
 }
 
-func rewriteBody(body string, declared, scope map[string]bool) (string, error) {
+func rewriteBody(body string, sc *funcScope) (string, error) {
 	body = normalizeFloatLiterals(body)
-	body = rewriteStatements(body)
+	body = rewriteTwoArgAtan(body)
+	body = rewriteStatementBlock(body, sc)
 	body = rewriteTypeKeywords(body)
-	if err := validateIdents(body, declared, scope); err != nil {
+	if err := validateIdents(body, sc); err != nil {
 		return "", err
 	}
 	return body, nil
 }
 
-func rewriteStatements(body string) string {
-	stmts := splitStatements(body)
+func rewriteStatementBlock(body string, sc *funcScope) string {
+	stmts := splitTopStatements(body)
 	var out strings.Builder
 	for _, s := range stmts {
 		trimmed := strings.TrimSpace(s)
 		if trimmed == "" {
 			continue
 		}
-		out.WriteString(rewriteStatement(trimmed))
+		out.WriteString(rewriteStatement(trimmed, sc))
 		out.WriteString("\n")
 	}
 	return out.String()
 }
 
-func splitStatements(body string) []string {
+// splitTopStatements splits a GLSL block into top-level statements, keeping
+// `if (...) { ... }` and `for (...) { ... }` control structures intact.
+func splitTopStatements(body string) []string {
 	var stmts []string
-	start := 0
-	for i := 0; i < len(body); i++ {
-		if body[i] == ';' {
-			stmts = append(stmts, body[start:i])
-			start = i + 1
+	n := len(body)
+	i := 0
+	for i < n {
+		for i < n && isSpace(body[i]) {
+			i++
 		}
-	}
-	if rest := strings.TrimSpace(body[start:]); rest != "" {
-		stmts = append(stmts, body[start:])
+		if i >= n {
+			break
+		}
+		if hasKeywordAt(body, i, "if") || hasKeywordAt(body, i, "for") {
+			end := scanControlStmtEnd(body, i)
+			stmts = append(stmts, body[i:end])
+			i = end
+			continue
+		}
+		if body[i] == '{' {
+			end := scanBalancedBrace(body, i)
+			stmts = append(stmts, body[i:end])
+			i = end
+			continue
+		}
+		start := i
+		parenDepth := 0
+		for i < n {
+			switch body[i] {
+			case '(', '[':
+				parenDepth++
+			case ')', ']':
+				if parenDepth > 0 {
+					parenDepth--
+				}
+			case ';':
+				if parenDepth == 0 {
+					stmts = append(stmts, body[start:i])
+					i++
+					goto nextStmt
+				}
+			}
+			i++
+		}
+		if rest := strings.TrimSpace(body[start:]); rest != "" {
+			stmts = append(stmts, rest)
+		}
+	nextStmt:
 	}
 	return stmts
 }
 
-func rewriteStatement(s string) string {
+func hasKeywordAt(s string, pos int, kw string) bool {
+	if pos+len(kw) > len(s) || s[pos:pos+len(kw)] != kw {
+		return false
+	}
+	if pos > 0 && isIdentChar(s[pos-1]) {
+		return false
+	}
+	if pos+len(kw) < len(s) && isIdentChar(s[pos+len(kw)]) {
+		return false
+	}
+	return true
+}
+
+func scanBalancedParen(s string, openIdx int) int {
+	depth := 0
+	for i := openIdx; i < len(s); i++ {
+		switch s[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return i + 1
+			}
+		}
+	}
+	return len(s)
+}
+
+func scanBalancedBrace(s string, openIdx int) int {
+	depth := 0
+	for i := openIdx; i < len(s); i++ {
+		switch s[i] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return i + 1
+			}
+		}
+	}
+	return len(s)
+}
+
+func scanControlStmtEnd(s string, start int) int {
+	n := len(s)
+	i := start
+	for i < n && isIdentChar(s[i]) {
+		i++
+	}
+	for i < n && isSpace(s[i]) {
+		i++
+	}
+	if i < n && s[i] == '(' {
+		i = scanBalancedParen(s, i)
+	}
+	for i < n && isSpace(s[i]) {
+		i++
+	}
+	if i >= n {
+		return n
+	}
+	if s[i] == '{' {
+		i = scanBalancedBrace(s, i)
+		save := i
+		for i < n && isSpace(s[i]) {
+			i++
+		}
+		if hasKeywordAt(s, i, "else") {
+			i += 4
+			for i < n && isSpace(s[i]) {
+				i++
+			}
+			if i < n && s[i] == '{' {
+				return scanBalancedBrace(s, i)
+			}
+			if hasKeywordAt(s, i, "if") {
+				return scanControlStmtEnd(s, i)
+			}
+		}
+		return save
+	}
+	// Braceless body (e.g. `for (...) for (...) { ... }` or `if (...) x = 1;`)
+	if hasKeywordAt(s, i, "for") || hasKeywordAt(s, i, "if") {
+		return scanControlStmtEnd(s, i)
+	}
+	parenDepth := 0
+	for i < n {
+		switch s[i] {
+		case '(', '[':
+			parenDepth++
+		case ')', ']':
+			if parenDepth > 0 {
+				parenDepth--
+			}
+		case ';':
+			if parenDepth == 0 {
+				return i + 1
+			}
+		}
+		i++
+	}
+	return n
+}
+
+func rewriteStatement(s string, sc *funcScope) string {
+	s = replaceArrayLengths(s, sc)
+	s = rewriteVecScalarMinMax(s, sc)
+	s = rewriteVecIntArgs(s, sc)
+
 	toks := tokenize(s)
 	if len(toks) == 0 {
-		return s + ";"
+		return ""
+	}
+	if toks[0] == "{" && strings.HasSuffix(strings.TrimSpace(s), "}") {
+		inner := strings.TrimSpace(s)
+		inner = inner[1 : len(inner)-1]
+		return "{\n" + rewriteStatementBlock(inner, sc) + "}"
 	}
 	if toks[0] == "if" {
-		return rewriteBracelessIf(s)
+		return rewriteIfStmt(s, sc)
+	}
+	if toks[0] == "for" {
+		return rewriteForStmt(s, sc)
+	}
+	// Fixed-size array declaration: `vec2[6] v=vec2[6](...);` or `vec4[3] points=vec4[3](...);`
+	if arrStmt, ok := rewriteFixedArrayDecl(s, sc); ok {
+		return arrStmt
 	}
 	if prelude, rewritten := hoistParenSwizzle(s); len(prelude) > 0 {
 		var b strings.Builder
@@ -671,19 +1139,397 @@ func rewriteStatement(s string) string {
 			b.WriteString(p)
 			b.WriteString("\n")
 		}
-		b.WriteString(rewriteStatement(rewritten))
+		b.WriteString(rewriteStatement(rewritten, sc))
 		return b.String()
 	}
 	if toks[0] == "const" && len(toks) >= 3 && glslDeclTypes[toks[1]] {
+		sc.vars[toks[2]] = toks[1]
 		return "let " + stripDeclHead(s, true) + ";"
 	}
 	if glslDeclTypes[toks[0]] && len(toks) >= 2 && isIdentStart(toks[1][0]) && !glslDeclTypes[toks[1]] {
+		sc.vars[toks[1]] = toks[0]
 		return "var " + stripDeclHead(s, false) + ";"
 	}
 	if exp, ok := expandSwizzleWrite(s); ok {
 		return exp
 	}
+	if inc, ok := rewriteIncDecExpr(s); ok {
+		return inc + ";"
+	}
 	return s + ";"
+}
+
+func rewriteFixedArrayDecl(s string, sc *funcScope) (string, bool) {
+	// Matches `<elemType>[<N>] <varName> = <elemType>[<N>](<elems...>)`
+	s = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(s), "const "))
+	brOpen := strings.IndexByte(s, '[')
+	brClose := strings.IndexByte(s, ']')
+	eqIdx := strings.IndexByte(s, '=')
+	if brOpen <= 0 || brClose <= brOpen+1 || eqIdx <= brClose {
+		return "", false
+	}
+	elemGLSL := strings.TrimSpace(s[:brOpen])
+	elemWGSL, err := mapGLSLType(elemGLSL)
+	if err != nil {
+		return "", false
+	}
+	n, nErr := strconv.Atoi(strings.TrimSpace(s[brOpen+1 : brClose]))
+	if nErr != nil || n <= 0 {
+		return "", false
+	}
+	varName := strings.TrimSpace(s[brClose+1 : eqIdx])
+	if varName == "" {
+		return "", false
+	}
+	rhs := strings.TrimSpace(s[eqIdx+1:])
+	parenOpen := strings.IndexByte(rhs, '(')
+	if parenOpen < 0 || !strings.HasSuffix(rhs, ")") {
+		return "", false
+	}
+	args := rhs[parenOpen+1 : len(rhs)-1]
+	sc.vars[varName] = elemGLSL
+	sc.arraySizes[varName] = n
+	return fmt.Sprintf("var %s = array<%s, %d>(%s);", varName, elemWGSL, n, args), true
+}
+
+func replaceArrayLengths(s string, sc *funcScope) string {
+	for name, sz := range sc.arraySizes {
+		needle := name + ".length()"
+		if strings.Contains(s, needle) {
+			s = strings.ReplaceAll(s, needle, strconv.Itoa(sz))
+		}
+	}
+	return s
+}
+
+func rewriteIfStmt(s string, sc *funcScope) string {
+	s = strings.TrimSpace(s)
+	openIdx := strings.IndexByte(s, '(')
+	if openIdx < 0 {
+		return s + ";"
+	}
+	afterCond := scanBalancedParen(s, openIdx)
+	cond := strings.TrimSpace(s[openIdx:afterCond])
+	rest := strings.TrimSpace(s[afterCond:])
+	if rest == "" {
+		return "if " + cond + " { }"
+	}
+	if rest[0] == '{' {
+		endBrace := scanBalancedBrace(rest, 0)
+		thenBody := rewriteStatementBlock(rest[1:endBrace-1], sc)
+		tail := strings.TrimSpace(rest[endBrace:])
+		if strings.HasPrefix(tail, "else") {
+			elseRest := strings.TrimSpace(strings.TrimPrefix(tail, "else"))
+			if strings.HasPrefix(elseRest, "{") && strings.HasSuffix(elseRest, "}") {
+				elseBody := rewriteStatementBlock(elseRest[1:len(elseRest)-1], sc)
+				return "if " + cond + " {\n" + thenBody + "} else {\n" + elseBody + "}"
+			}
+			return "if " + cond + " {\n" + thenBody + "} else {\n" + rewriteStatement(elseRest, sc) + "\n}"
+		}
+		return "if " + cond + " {\n" + thenBody + "}"
+	}
+	rest = strings.TrimSuffix(rest, ";")
+	return "if " + cond + " {\n" + rewriteStatement(rest, sc) + "\n}"
+}
+
+// rewriteForStmt lowers GLSL `for (init; cond; post) body` (including comma
+// multi-declarators like `for (int i=0, j=num-1; i<num; j=i, i++)`) into a
+// WGSL scoped `loop { if !(cond) { break; } ... continuing { ... } }`.
+func rewriteForStmt(s string, sc *funcScope) string {
+	s = strings.TrimSpace(s)
+	openIdx := strings.IndexByte(s, '(')
+	if openIdx < 0 {
+		return s
+	}
+	afterHeader := scanBalancedParen(s, openIdx)
+	header := s[openIdx+1 : afterHeader-1]
+	bodyRaw := strings.TrimSpace(s[afterHeader:])
+
+	parts := splitTopChar(header, ';')
+	if len(parts) != 3 {
+		return s
+	}
+	initStr := strings.TrimSpace(parts[0])
+	condStr := strings.TrimSpace(parts[1])
+	postStr := strings.TrimSpace(parts[2])
+
+	var b strings.Builder
+	b.WriteString("{\n")
+	if initStr != "" {
+		b.WriteString(rewriteForInit(initStr, sc))
+	}
+	b.WriteString("loop {\n")
+	if condStr != "" {
+		fmt.Fprintf(&b, "if !(%s) { break; }\n", condStr)
+	}
+	if strings.HasPrefix(bodyRaw, "{") && strings.HasSuffix(bodyRaw, "}") {
+		b.WriteString(rewriteStatementBlock(bodyRaw[1:len(bodyRaw)-1], sc))
+	} else {
+		bodyRaw = strings.TrimSuffix(bodyRaw, ";")
+		b.WriteString(rewriteStatement(bodyRaw, sc))
+		b.WriteString("\n")
+	}
+	if postStr != "" {
+		b.WriteString("continuing {\n")
+		for _, p := range splitTopChar(postStr, ',') {
+			p = strings.TrimSpace(p)
+			if p == "" {
+				continue
+			}
+			if inc, ok := rewriteIncDecExpr(p); ok {
+				b.WriteString(inc + ";\n")
+			} else {
+				b.WriteString(rewriteStatement(p, sc))
+				b.WriteString("\n")
+			}
+		}
+		b.WriteString("}\n")
+	}
+	b.WriteString("}\n}")
+	return b.String()
+}
+
+func rewriteForInit(initStr string, sc *funcScope) string {
+	toks := tokenize(initStr)
+	if len(toks) >= 2 && glslDeclTypes[toks[0]] {
+		baseType := toks[0]
+		rest := stripDeclHead(initStr, false)
+		var b strings.Builder
+		for _, clause := range splitTopChar(rest, ',') {
+			clause = strings.TrimSpace(clause)
+			if clause == "" {
+				continue
+			}
+			cToks := tokenize(clause)
+			if len(cToks) > 0 {
+				sc.vars[cToks[0]] = baseType
+			}
+			wt, err := mapGLSLType(baseType)
+			if err == nil && strings.Contains(clause, "=") {
+				eq := strings.IndexByte(clause, '=')
+				lhs := strings.TrimSpace(clause[:eq])
+				rhs := strings.TrimSpace(clause[eq+1:])
+				fmt.Fprintf(&b, "var %s: %s = %s;\n", lhs, wt, rhs)
+			} else {
+				fmt.Fprintf(&b, "var %s;\n", clause)
+			}
+		}
+		return b.String()
+	}
+	var b strings.Builder
+	for _, clause := range splitTopChar(initStr, ',') {
+		clause = strings.TrimSpace(clause)
+		if clause != "" {
+			b.WriteString(rewriteStatement(clause, sc))
+			b.WriteString("\n")
+		}
+	}
+	return b.String()
+}
+
+func rewriteIncDecExpr(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	if strings.HasSuffix(s, "++") {
+		v := strings.TrimSpace(strings.TrimSuffix(s, "++"))
+		return fmt.Sprintf("%s = %s + 1", v, v), true
+	}
+	if strings.HasSuffix(s, "--") {
+		v := strings.TrimSpace(strings.TrimSuffix(s, "--"))
+		return fmt.Sprintf("%s = %s - 1", v, v), true
+	}
+	if strings.HasPrefix(s, "++") {
+		v := strings.TrimSpace(strings.TrimPrefix(s, "++"))
+		return fmt.Sprintf("%s = %s + 1", v, v), true
+	}
+	if strings.HasPrefix(s, "--") {
+		v := strings.TrimSpace(strings.TrimPrefix(s, "--"))
+		return fmt.Sprintf("%s = %s - 1", v, v), true
+	}
+	return "", false
+}
+
+// rewriteTwoArgAtan rewrites GLSL 2-argument `atan(y, x)` to WGSL `atan2(y, x)`
+// while leaving 1-argument `atan(x)` untouched.
+func rewriteTwoArgAtan(s string) string {
+	var b strings.Builder
+	n := len(s)
+	i := 0
+	for i < n {
+		if hasKeywordAt(s, i, "atan") {
+			j := i + 4
+			for j < n && isSpace(s[j]) {
+				j++
+			}
+			if j < n && s[j] == '(' {
+				end := scanBalancedParen(s, j)
+				inner := s[j+1 : end-1]
+				args := splitTopChar(inner, ',')
+				if len(args) == 2 {
+					b.WriteString("atan2(")
+					b.WriteString(rewriteTwoArgAtan(args[0]))
+					b.WriteString(", ")
+					b.WriteString(rewriteTwoArgAtan(args[1]))
+					b.WriteByte(')')
+					i = end
+					continue
+				}
+			}
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
+}
+
+// rewriteVecScalarMinMax rewrites GLSL vector-scalar broadcasts like `max(w, 0.0)`
+// (emitted by gsdf's Extrude and Elongate) into WGSL `max(w, vec2<f32>(0.0))`.
+func rewriteVecScalarMinMax(s string, sc *funcScope) string {
+	for _, fn := range []string{"max", "min"} {
+		s = rewriteVecScalarCall(s, fn, sc)
+	}
+	return s
+}
+
+// rewriteVecIntArgs casts `int` loop indices passed to `vec2(...)`/`vec3(...)`/`vec4(...)`
+// (such as `vec3(i, j, k)` in gsdf's Array / Array2D) to `f32(...)` for WGSL.
+func rewriteVecIntArgs(s string, sc *funcScope) string {
+	for _, fn := range []string{"vec2", "vec3", "vec4"} {
+		s = rewriteSingleVecIntCall(s, fn, sc)
+	}
+	return s
+}
+
+func rewriteSingleVecIntCall(s, fn string, sc *funcScope) string {
+	var b strings.Builder
+	n := len(s)
+	i := 0
+	for i < n {
+		if hasKeywordAt(s, i, fn) {
+			j := i + len(fn)
+			if j < n && s[j] == '(' {
+				end := scanBalancedParen(s, j)
+				inner := s[j+1 : end-1]
+				args := splitTopChar(inner, ',')
+				changed := false
+				for k, raw := range args {
+					trimmed := strings.TrimSpace(raw)
+					if sc.vars[trimmed] == "int" {
+						args[k] = "f32(" + trimmed + ")"
+						changed = true
+					} else {
+						sub := rewriteSingleVecIntCall(trimmed, fn, sc)
+						if sub != trimmed {
+							args[k] = sub
+							changed = true
+						}
+					}
+				}
+				if changed {
+					b.WriteString(fn)
+					b.WriteByte('(')
+					b.WriteString(strings.Join(args, ", "))
+					b.WriteByte(')')
+					i = end
+					continue
+				}
+			}
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
+}
+
+func rewriteVecScalarCall(s, fn string, sc *funcScope) string {
+	var b strings.Builder
+	n := len(s)
+	i := 0
+	for i < n {
+		if hasKeywordAt(s, i, fn) {
+			j := i + len(fn)
+			for j < n && isSpace(s[j]) {
+				j++
+			}
+			if j < n && s[j] == '(' {
+				end := scanBalancedParen(s, j)
+				inner := s[j+1 : end-1]
+				args := splitTopChar(inner, ',')
+				if len(args) == 2 {
+					a0 := rewriteVecScalarCall(strings.TrimSpace(args[0]), fn, sc)
+					a1 := rewriteVecScalarCall(strings.TrimSpace(args[1]), fn, sc)
+					if vt, ok := inferSimpleVecType(a0, sc); ok && isScalarFloatLiteral(a1) {
+						fmt.Fprintf(&b, "%s(%s, %s(%s))", fn, a0, vt, a1)
+						i = end
+						continue
+					}
+				}
+			}
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
+}
+
+func inferSimpleVecType(expr string, sc *funcScope) (string, bool) {
+	t, ok := sc.vars[strings.TrimSpace(expr)]
+	if !ok {
+		return "", false
+	}
+	switch t {
+	case "vec2":
+		return "vec2<f32>", true
+	case "vec3":
+		return "vec3<f32>", true
+	case "vec4":
+		return "vec4<f32>", true
+	default:
+		return "", false
+	}
+}
+
+func isScalarFloatLiteral(expr string) bool {
+	expr = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(expr), "-"))
+	if expr == "" {
+		return false
+	}
+	dot := false
+	for i := 0; i < len(expr); i++ {
+		if expr[i] == '.' {
+			if dot {
+				return false
+			}
+			dot = true
+			continue
+		}
+		if !isDigit(expr[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func splitTopChar(s string, sep byte) []string {
+	var out []string
+	start := 0
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			if depth > 0 {
+				depth--
+			}
+		case sep:
+			if depth == 0 {
+				out = append(out, s[start:i])
+				start = i + 1
+			}
+		}
+	}
+	out = append(out, s[start:])
+	return out
 }
 
 type parenSwizzleSpan struct {
@@ -863,52 +1709,20 @@ func stripDeclHead(s string, constDecl bool) string {
 	return s
 }
 
-func rewriteBracelessIf(s string) string {
-	s = strings.TrimSpace(s)
-	openIdx := strings.IndexByte(s, '(')
-	if openIdx < 0 {
-		return s + ";"
-	}
-	depth := 0
-	closeIdx := -1
-	for i := openIdx; i < len(s); i++ {
-		switch s[i] {
-		case '(':
-			depth++
-		case ')':
-			depth--
-			if depth == 0 {
-				closeIdx = i
-			}
-		}
-		if closeIdx >= 0 {
-			break
-		}
-	}
-	if closeIdx < 0 {
-		return s + ";"
-	}
-	cond := strings.TrimSpace(s[openIdx : closeIdx+1])
-	controlled := strings.TrimSpace(s[closeIdx+1:])
-	if controlled == "" {
-		return "if " + cond + " { }"
-	}
-	return "if " + cond + " { " + controlled + "; }"
-}
-
 func rewriteTypeKeywords(body string) string {
 	return replaceWholeWords(body, map[string]string{
 		"vec2": "vec2<f32>",
 		"vec3": "vec3<f32>",
 		"vec4": "vec4<f32>",
+		"mat2": "mat2x2<f32>",
 		"mat3": "mat3x3<f32>",
 		"mat4": "mat4x4<f32>",
 	})
 }
 
-func validateIdents(body string, declared, scope map[string]bool) error {
+func validateIdents(body string, sc *funcScope) error {
 	for _, id := range identifiers(body) {
-		if glslBuiltins[id] || declared[id] || scope[id] || strings.HasPrefix(id, "_hs") {
+		if glslBuiltins[id] || sc.declared[id] || sc.vars[id] != "" || strings.HasPrefix(id, "_hs") {
 			continue
 		}
 		return fmt.Errorf("unsupported GLSL identifier %q", id)
@@ -919,48 +1733,21 @@ func validateIdents(body string, declared, scope map[string]bool) error {
 var glslBuiltins = map[string]bool{
 	"length": true, "abs": true, "min": true, "max": true, "clamp": true,
 	"dot": true, "normalize": true, "sign": true, "sqrt": true, "mix": true,
-	"floor": true, "fract": true, "mod": true, "sin": true, "cos": true,
-	"tan": true, "asin": true, "acos": true, "atan": true,
-	"vec2": true, "vec3": true, "vec4": true, "mat3": true, "mat4": true,
-	"f32": true, "mat3x3": true, "mat4x4": true,
-	"return": true, "const": true, "if": true, "float": true,
+	"floor": true, "fract": true, "mod": true, "round": true, "pow": true,
+	"sin": true, "cos": true, "tan": true, "asin": true, "acos": true,
+	"atan": true, "atan2": true, "select": true,
+	"vec2": true, "vec3": true, "vec4": true,
+	"mat2": true, "mat3": true, "mat4": true,
+	"f32": true, "i32": true, "u32": true, "bool": true, "array": true,
+	"mat2x2": true, "mat3x3": true, "mat4x4": true,
+	"return": true, "const": true, "if": true, "else": true, "float": true, "int": true,
+	"loop": true, "break": true, "continuing": true,
 	"var": true, "let": true, "_swz": true,
 }
 
 var glslDeclTypes = map[string]bool{
-	"float": true, "vec2": true, "vec3": true, "vec4": true,
-	"mat3": true, "mat4": true,
-}
-
-func paramNames(params string) map[string]bool {
-	names := make(map[string]bool)
-	params = strings.TrimSpace(params)
-	if params == "" {
-		return names
-	}
-	for _, p := range strings.Split(params, ",") {
-		fields := strings.Fields(strings.TrimSpace(p))
-		if len(fields) == 2 {
-			names[fields[1]] = true
-		}
-	}
-	return names
-}
-
-func collectLocals(body string) map[string]bool {
-	locals := make(map[string]bool)
-	toks := tokenize(body)
-	for i := 0; i < len(toks)-1; i++ {
-		if !glslDeclTypes[toks[i]] {
-			continue
-		}
-		next := toks[i+1]
-		if next == "" || !isIdentStart(next[0]) || glslDeclTypes[next] {
-			continue
-		}
-		locals[next] = true
-	}
-	return locals
+	"float": true, "int": true, "vec2": true, "vec3": true, "vec4": true,
+	"mat2": true, "mat3": true, "mat4": true,
 }
 
 func tokenize(s string) []string {
@@ -1007,6 +1794,10 @@ func identifiers(s string) []string {
 	n := len(s)
 	for i := 0; i < n; {
 		c := s[i]
+		if isDigit(c) {
+			i = skipNumberLiteral(s, i)
+			continue
+		}
 		if isIdentStart(c) {
 			start := i
 			for i < n && isIdentChar(s[i]) {
@@ -1023,6 +1814,29 @@ func identifiers(s string) []string {
 	return ids
 }
 
+func skipNumberLiteral(s string, i int) int {
+	n := len(s)
+	for i < n && isDigit(s[i]) {
+		i++
+	}
+	if i < n && s[i] == '.' {
+		i++
+		for i < n && isDigit(s[i]) {
+			i++
+		}
+	}
+	if i < n && (s[i] == 'e' || s[i] == 'E') {
+		i++
+		if i < n && (s[i] == '+' || s[i] == '-') {
+			i++
+		}
+		for i < n && isDigit(s[i]) {
+			i++
+		}
+	}
+	return i
+}
+
 func replaceWholeWords(s string, repl map[string]string) string {
 	var b strings.Builder
 	n := len(s)
@@ -1035,7 +1849,8 @@ func replaceWholeWords(s string, repl map[string]string) string {
 			}
 			word := s[start:i]
 			precededByDot := start > 0 && s[start-1] == '.'
-			if r, ok := repl[word]; ok && !precededByDot {
+			followedByAngle := i < n && s[i] == '<'
+			if r, ok := repl[word]; ok && !precededByDot && !followedByAngle {
 				b.WriteString(r)
 			} else {
 				b.WriteString(word)
@@ -1053,6 +1868,14 @@ func normalizeFloatLiterals(s string) string {
 	n := len(s)
 	for i := 0; i < n; {
 		c := s[i]
+		if isIdentStart(c) {
+			start := i
+			for i < n && isIdentChar(s[i]) {
+				i++
+			}
+			b.WriteString(s[start:i])
+			continue
+		}
 		if isDigit(c) {
 			start := i
 			for i < n && isDigit(s[i]) {
@@ -1073,6 +1896,17 @@ func normalizeFloatLiterals(s string) string {
 				}
 			} else {
 				b.WriteString(s[start:i])
+			}
+			if i < n && (s[i] == 'e' || s[i] == 'E') {
+				expStart := i
+				i++
+				if i < n && (s[i] == '+' || s[i] == '-') {
+					i++
+				}
+				for i < n && isDigit(s[i]) {
+					i++
+				}
+				b.WriteString(s[expStart:i])
 			}
 			continue
 		}

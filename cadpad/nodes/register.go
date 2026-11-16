@@ -1,5 +1,5 @@
 // Package nodes registers the Max/MSP-style Nebula node palette for cadpad:
-// Fantasy/ds4go Lua CAD coders, sandboxed simplesdf evaluators with undo/redo
+// Fantasy/ds4go Lua CAD coders, sandboxed gsdf/forge evaluators with undo/redo
 // emitting first-class scene<sdf> values, GPU WGSL sphere-tracing raymarchers,
 // and 2x2 multi-view contact-sheet rasterizers for multimodal vision critics.
 package nodes

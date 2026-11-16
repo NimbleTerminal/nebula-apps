@@ -509,7 +509,11 @@ func ExportSTL(w io.Writer, doc *Document, partName string, divisions int) (int,
 	} else if len(doc.Parts) > 1 {
 		target = doc.Parts[0].SDF
 		for _, p := range doc.Parts[1:] {
-			target = target.Union(p.SDF)
+			var uErr error
+			target, uErr = target.Union(p.SDF)
+			if uErr != nil {
+				return 0, uErr
+			}
 		}
 	}
 
