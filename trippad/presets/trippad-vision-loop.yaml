@@ -1,0 +1,139 @@
+version: 1
+name: trippad-vision-loop
+description: "Live tool-streaming WGSL shader synth with a 2x2 temporal motion contact-sheet rasterizer (T=0.0s..2.6s + % motion delta) feeding a human-gated multimodal vision critic."
+nodes:
+  prompt:
+    type: source/prompt@1
+    params:
+      prompt: "Synthwave neon cyber horizon with glowing sunset and scrolling perspective grid"
+      emit_initial: true
+    ui:
+      x: 60
+      y: 110
+      label: "Prompt Source"
+  coder:
+    type: agent/trip-coder@1
+    params:
+      provider: mock
+      model: mock-wgsl-v1
+      mode: tools
+      max_rounds: 10
+    ui:
+      x: 340
+      y: 110
+      label: "WGSL Coder (Live trip_* Tools)"
+  doc:
+    type: transform/trip-doc@1
+    params:
+      starter: kaleidoscope
+    ui:
+      x: 660
+      y: 110
+      label: "WGSL Validator + 16 Sliders"
+  pulse:
+    type: source/timer@1
+    params:
+      interval: 40ms
+      immediate: true
+    ui:
+      x: 660
+      y: 520
+      label: "25Hz Animation Clock"
+  play_gate:
+    type: transform/gate@1
+    params:
+      open: true
+      max_passes: 0
+    ui:
+      x: 940
+      y: 520
+      label: "Play / Pause Valve (Space)"
+  shader:
+    type: gpu/shader@1
+    capabilities:
+      - gpu
+    params:
+      width: 560
+      height: 360
+      speed: 1.0
+    ui:
+      x: 1000
+      y: 110
+      label: "WebGPU WGSL Shader"
+  viewport:
+    type: surface/nt3d@1
+    capabilities:
+      - gpu
+    params:
+      mesh: quad
+      mode: auto
+    ui:
+      x: 1320
+      y: 110
+      label: "Live Shader Viewport"
+  sheet:
+    type: transform/trip-sheet@1
+    capabilities:
+      - gpu
+    params:
+      width: 768
+      height: 512
+    ui:
+      x: 1000
+      y: 340
+      label: "2x2 Temporal Motion Sheet (0s..2.6s)"
+  critic_gate:
+    type: transform/gate@1
+    params:
+      open: false
+      max_passes: 2
+    ui:
+      x: 680
+      y: 340
+      label: "Motion Critic Gate (Ctrl+K)"
+  vision:
+    type: agent/vision@1
+    params:
+      provider: mock
+      model: mock-wgsl-v1
+      rubric: "Inspect all 4 timestamps of this shader contact sheet (T=0.0s, 0.6s, 1.4s, 2.6s) and the measured MOTION % badge. Verify vibrant color contrast, adherence to the prompt, and clear temporal animation across quadrants."
+    ui:
+      x: 360
+      y: 340
+      label: "Temporal Shader Critic"
+edges:
+  - from: prompt.prompt
+    to: coder.prompt
+  - from: prompt.prompt
+    to: vision.prompt
+  - from: prompt.bang
+    to: critic_gate.reset
+    kind: event
+  - from: coder.shader
+    to: doc.shader
+  - from: doc.spec
+    to: coder.spec
+  - from: doc.wgsl
+    to: shader.wgsl
+  - from: doc.uniforms
+    to: shader.uniforms
+  - from: pulse.tick
+    to: play_gate.in
+  - from: play_gate.event
+    to: shader.trigger
+  - from: shader.texture
+    to: shader.feedback
+    kind: frame
+  - from: shader.texture
+    to: viewport.texture
+  - from: doc.uniforms
+    to: sheet.uniforms
+  - from: doc.wgsl
+    to: sheet.wgsl
+  - from: sheet.frame
+    to: critic_gate.in
+  - from: critic_gate.frame
+    to: vision.frame
+  - from: vision.critique
+    to: coder.critique
+    kind: frame

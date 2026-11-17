@@ -1,0 +1,110 @@
+version: 1
+name: trippad-small
+description: "Tool-free animated WGSL shader synth optimized for small local models (0.6B-8B) with live 16-slider controls, temporal feedback trails, and naga repair feedback."
+nodes:
+  prompt:
+    type: source/prompt@1
+    params:
+      prompt: "Psychedelic cosmic nebula bloom with swirling feedback trails"
+      emit_initial: true
+    ui:
+      x: 60
+      y: 120
+      label: "Prompt Source"
+  coder:
+    type: agent/trip-coder@1
+    params:
+      provider: mock
+      model: mock-wgsl-v1
+      mode: raw
+    ui:
+      x: 340
+      y: 120
+      label: "WGSL Coder (Raw + @param)"
+  doc:
+    type: transform/trip-doc@1
+    params:
+      starter: plasma
+      emit_initial: false
+    ui:
+      x: 640
+      y: 120
+      label: "WGSL Validator + 16 Sliders"
+  repair_gate:
+    type: transform/gate@1
+    params:
+      open: true
+      max_passes: 2
+    ui:
+      x: 640
+      y: 350
+      label: "Naga Repair Budget (2x)"
+  pulse:
+    type: source/timer@1
+    params:
+      interval: 40ms
+      immediate: true
+    ui:
+      x: 640
+      y: 520
+      label: "25Hz Animation Clock"
+  play_gate:
+    type: transform/gate@1
+    params:
+      open: true
+      max_passes: 0
+    ui:
+      x: 920
+      y: 520
+      label: "Play / Pause Valve (Space)"
+  shader:
+    type: gpu/shader@1
+    capabilities:
+      - gpu
+    params:
+      width: 560
+      height: 360
+      speed: 1.0
+    ui:
+      x: 960
+      y: 120
+      label: "WebGPU WGSL Shader + Feedback"
+  viewport:
+    type: surface/nt3d@1
+    capabilities:
+      - gpu
+    params:
+      mesh: quad
+      mode: auto
+    ui:
+      x: 1280
+      y: 120
+      label: "Live Shader Viewport"
+edges:
+  - from: prompt.bang
+    to: repair_gate.reset
+    kind: event
+  - from: prompt.prompt
+    to: coder.prompt
+  - from: coder.shader
+    to: doc.shader
+  - from: doc.spec
+    to: coder.spec
+  - from: doc.error
+    to: repair_gate.in
+  - from: repair_gate.string
+    to: coder.repair
+    kind: frame
+  - from: doc.wgsl
+    to: shader.wgsl
+  - from: doc.uniforms
+    to: shader.uniforms
+  - from: pulse.tick
+    to: play_gate.in
+  - from: play_gate.event
+    to: shader.trigger
+  - from: shader.texture
+    to: shader.feedback
+    kind: frame
+  - from: shader.texture
+    to: viewport.texture

@@ -1,0 +1,101 @@
+{
+  "ntlayout": "1",
+  "id": "trippad-experience",
+  "vars": {
+    "$sidebar-col": "minmax(32ch, 34%)"
+  },
+  "root": {
+    "id": "shell",
+    "display": "grid",
+    "width": "100%",
+    "height": "100%",
+    "rows": "1row minmax(10row, 1fr) 3row 1row",
+    "children": [
+      {
+        "id": "topbar",
+        "slot": "topbar",
+        "overflow": { "x": "clip", "y": "clip" }
+      },
+      {
+        "id": "workspace",
+        "display": "grid",
+        "columns": "1fr $sidebar-col",
+        "breakpoints": [
+          {
+            "when": { "max-width": "86ch" },
+            "columns": "1fr",
+            "rows": "minmax(6row, 2fr) minmax(6row, 1fr)"
+          }
+        ],
+        "children": [
+          {
+            "id": "stage",
+            "display": "grid",
+            "columns": "1fr",
+            "rows": "1fr",
+            "overflow": { "x": "clip", "y": "clip" },
+            "children": [
+              {
+                "id": "trip-image",
+                "slot": "trip-image",
+                "border": "1ch",
+                "overflow": { "x": "clip", "y": "clip" }
+              },
+              {
+                "id": "trip-source",
+                "slot": "trip-source",
+                "display": "none",
+                "border": "1ch",
+                "padding": "0 1ch",
+                "overflow": { "x": "clip", "y": "scroll" }
+              }
+            ]
+          },
+          {
+            "id": "sidebar",
+            "display": "grid",
+            "columns": "1fr",
+            "rows": "minmax(6row, 55%) minmax(5row, 45%)",
+            "children": [
+              {
+                "id": "controls",
+                "slot": "param-controls",
+                "border": "1ch",
+                "padding": "0 1ch",
+                "overflow": { "x": "clip", "y": "clip" }
+              },
+              {
+                "id": "stream",
+                "slot": "agent-stream",
+                "border": "1ch",
+                "padding": "0 1ch",
+                "overflow": { "x": "clip", "y": "scroll" }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "prompt",
+        "slot": "prompt-input",
+        "border": "1ch",
+        "padding": "0 1ch",
+        "overflow": { "x": "clip", "y": "clip" }
+      },
+      {
+        "id": "footer",
+        "slot": "footer",
+        "padding": "0 1ch",
+        "overflow": { "x": "clip", "y": "clip" }
+      },
+      {
+        "id": "help-modal",
+        "slot": "help-overlay",
+        "position": "absolute",
+        "inset": "2row 6ch",
+        "display": "none",
+        "overflow": { "x": "clip", "y": "clip" }
+      }
+    ]
+  }
+}

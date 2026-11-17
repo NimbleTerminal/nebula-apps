@@ -1,0 +1,114 @@
+version: 1
+name: trippad-3d-stage
+description: "Projects live agent-authored WGSL shaders + 16-slider parameters onto an interactive 3D WebGPU diorama stage with zero CPU readback."
+nodes:
+  prompt:
+    type: source/prompt@1
+    params:
+      prompt: "Kaleidoscope mandala plasma"
+      emit_initial: true
+    ui:
+      x: 60
+      y: 120
+      label: "Prompt Source"
+  coder:
+    type: agent/trip-coder@1
+    params:
+      provider: mock
+      model: mock-wgsl-v1
+      mode: tools
+    ui:
+      x: 340
+      y: 120
+      label: "WGSL Albedo Coder"
+  doc:
+    type: transform/trip-doc@1
+    params:
+      starter: kaleidoscope
+    ui:
+      x: 640
+      y: 120
+      label: "WGSL Validator + Sliders"
+  pulse:
+    type: source/timer@1
+    params:
+      interval: 40ms
+      immediate: true
+    ui:
+      x: 640
+      y: 420
+      label: "25Hz Animation Clock"
+  play_gate:
+    type: transform/gate@1
+    params:
+      open: true
+      max_passes: 0
+    ui:
+      x: 920
+      y: 420
+      label: "Play / Pause Valve (Space)"
+  shader:
+    type: gpu/shader@1
+    capabilities:
+      - gpu
+    params:
+      width: 480
+      height: 320
+      speed: 1.0
+    ui:
+      x: 960
+      y: 120
+      label: "Procedural WGSL Albedo"
+  stage3d:
+    type: gpu/scene3d@1
+    capabilities:
+      - gpu
+    params:
+      width: 560
+      height: 360
+      mesh: diorama
+      distance: 3.1
+      yaw: 28
+      pitch: 22
+      spin: 6
+      grid: true
+      background: "#070b16"
+    ui:
+      x: 1260
+      y: 120
+      label: "3D Diorama Stage"
+  viewport:
+    type: surface/nt3d@1
+    capabilities:
+      - gpu
+    params:
+      mesh: quad
+      mode: auto
+    ui:
+      x: 1560
+      y: 120
+      label: "3D Shader Stage Viewport"
+edges:
+  - from: prompt.prompt
+    to: coder.prompt
+  - from: coder.shader
+    to: doc.shader
+  - from: doc.spec
+    to: coder.spec
+  - from: doc.wgsl
+    to: shader.wgsl
+  - from: doc.uniforms
+    to: shader.uniforms
+  - from: pulse.tick
+    to: play_gate.in
+  - from: play_gate.event
+    to: shader.trigger
+  - from: play_gate.event
+    to: stage3d.trigger
+  - from: shader.texture
+    to: shader.feedback
+    kind: frame
+  - from: shader.texture
+    to: stage3d.albedo
+  - from: stage3d.texture
+    to: viewport.texture

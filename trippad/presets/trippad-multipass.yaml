@@ -1,0 +1,135 @@
+version: 1
+name: trippad-multipass
+description: "Composable Shadertoy multi-pass synth chaining agentic Buffer-A WGSL + feedback into a chromatic dispersion & scanline feedback pass and WebGPU bloom filter."
+nodes:
+  prompt:
+    type: source/prompt@1
+    params:
+      prompt: "Voronoi crystalline cellular mosaic with glowing boundaries"
+      emit_initial: true
+    ui:
+      x: 60
+      y: 120
+      label: "Prompt Source"
+  coder:
+    type: agent/trip-coder@1
+    params:
+      provider: mock
+      model: mock-wgsl-v1
+      mode: tools
+    ui:
+      x: 340
+      y: 120
+      label: "Buffer-A Shader Coder"
+  doc:
+    type: transform/trip-doc@1
+    params:
+      starter: tunnel
+    ui:
+      x: 640
+      y: 120
+      label: "Buffer-A Validator + Sliders"
+  pulse:
+    type: source/timer@1
+    params:
+      interval: 40ms
+      immediate: true
+    ui:
+      x: 640
+      y: 440
+      label: "25Hz Animation Clock"
+  play_gate:
+    type: transform/gate@1
+    params:
+      open: true
+      max_passes: 0
+    ui:
+      x: 920
+      y: 440
+      label: "Play / Pause Valve (Space)"
+  buffer_a:
+    type: gpu/shader@1
+    capabilities:
+      - gpu
+    params:
+      width: 560
+      height: 360
+      speed: 1.0
+    ui:
+      x: 960
+      y: 120
+      label: "Buffer A (Generative WGSL)"
+  prism_fx:
+    type: gpu/shader@1
+    capabilities:
+      - gpu
+    params:
+      width: 560
+      height: 360
+      p0: 0.018
+      feedback_mix: 0.42
+      code: |-
+        let centered = uv - vec2<f32>(0.5);
+        let disp = uni.params[0].x * (0.6 + 0.4 * sin(uni.time * 2.0 + length(centered) * 6.0));
+        let r = sample0(uv + centered * disp).r;
+        let g = sample0(uv).g;
+        let b = sample0(uv - centered * disp).b;
+        let scan = 0.94 + 0.06 * sin(uv.y * uni.resolution.y * 1.4);
+        let vig = clamp(1.18 - dot(centered, centered) * 1.15, 0.25, 1.0);
+        let cur = vec3<f32>(r, g, b) * scan * vig;
+        let prev = sampleFeedback(vec2<f32>(0.5) + rot2d(0.008) * (centered * 0.992)).rgb;
+        return vec4<f32>(mix(cur, prev, clamp(uni.params[0].w, 0.0, 0.92)), 1.0);
+    ui:
+      x: 1260
+      y: 120
+      label: "Buffer B (Prism + Trail FX)"
+  bloom:
+    type: gpu/filter@1
+    capabilities:
+      - gpu
+    params:
+      effect: bloom
+      strength: 0.30
+      threshold: 0.68
+    ui:
+      x: 1540
+      y: 120
+      label: "WebGPU Bloom"
+  viewport:
+    type: surface/nt3d@1
+    capabilities:
+      - gpu
+    params:
+      mesh: quad
+      mode: auto
+    ui:
+      x: 1820
+      y: 120
+      label: "Composited Output"
+edges:
+  - from: prompt.prompt
+    to: coder.prompt
+  - from: coder.shader
+    to: doc.shader
+  - from: doc.spec
+    to: coder.spec
+  - from: doc.wgsl
+    to: buffer_a.wgsl
+  - from: doc.uniforms
+    to: buffer_a.uniforms
+  - from: pulse.tick
+    to: play_gate.in
+  - from: play_gate.event
+    to: buffer_a.trigger
+  - from: buffer_a.texture
+    to: buffer_a.feedback
+    kind: frame
+  - from: buffer_a.texture
+    to: prism_fx.ch0
+  - from: prism_fx.texture
+    to: prism_fx.feedback
+    kind: frame
+  - from: prism_fx.texture
+    to: bloom.texture
+  - from: bloom.texture
+    to: viewport.texture

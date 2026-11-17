@@ -8,6 +8,44 @@ Every app ships with a declarative **`ntlayout` Experience Mode** (like Max/MSP 
 
 ---
 
+## Quickstart (`trippad` — Live WebGPU WGSL Shader + 16-Slider Synth)
+
+```sh
+# 1. Instant offline procedural WGSL shader synth in Experience UI (16 live sliders + zero network)
+go run ./cmd/trippad --no-engine
+
+# 2. Small local model via Ollama (raw WGSL + // @param sliders + deterministic naga repair loop)
+go run ./cmd/trippad --preset trippad-small --provider ollama --model qwen2.5-coder:3b
+
+# 3. Live tool-streaming + 2x2 Temporal Motion Contact-Sheet Critic (T=0..2.6s + % motion delta)
+go run ./cmd/trippad --preset trippad-vision-loop --provider openrouter --model qwen/qwen3-coder --vision-model google/gemini-2.5-flash
+
+# 4. Multi-pass Buffer-A feedback -> Buffer-B chromatic trail -> WebGPU bloom pipeline
+go run ./cmd/trippad --preset trippad-multipass --no-engine
+
+# 5. Live WGSL shader + sliders projected onto an interactive 3D WebGPU diorama stage
+go run ./cmd/trippad --preset trippad-3d-stage --no-engine
+
+# 6. Headless one-shot render + .trip.json / .wgsl / .png / 2x2 motion-sheet export
+go run ./cmd/trippad --demo --no-engine --preset trippad-vision-loop --save-trip out.trip.json --save-wgsl out.wgsl --save-png out.png --save-sheet sheet.png
+```
+
+### `trippad` Experience Mode Shortcuts & Slash Commands
+
+| Shortcut / Command | Action |
+| :--- | :--- |
+| `Tab` | Toggle focus between **Prompt Bar** and **16-Slider Parameter Panel** |
+| `Click/Drag Sliders` · `↑`/`↓` & `←`/`→` | Scrub or step shader parameters live at 60fps with zero WGSL recompilation (`Shift+←/→` steps `±10×`) |
+| `r` · `[` / `]` | Randomize all sliders · Cycle built-in starter shaders (`plasma`, `kaleidoscope`, `tunnel`, `fbm-warp`, `feedback-vortex`) |
+| `Space` · `/pause` · `/play` | Toggle live animation clock valve (`play_gate`) |
+| `/preset` · `/set` · `/save` · `/load` | Load starters, set slider values (`/set speed 1.5`), or save/load portable `.trip.json` presets |
+| `F2` / `Ctrl+T` | Cycle stage view: **Live** → **2×2 Temporal Motion** → **WGSL Source** → **Split** |
+| `Ctrl+F` | Toggle distraction-free **Fullscreen** shader stage |
+| `Ctrl+K` · `Ctrl+E` | Toggle Temporal Motion Critic gate · Export `<patch>.trip.json`, `<patch>.wgsl`, and `<patch>.png` |
+| `Ctrl+G` | Live toggle between **Experience Mode** and **Nebula Studio Patchbay** |
+
+---
+
 ## Quickstart (`cadpad` — 3D Lua SDF CAD + WebGPU WGSL)
 
 ```sh
@@ -78,6 +116,11 @@ go run ./cmd/svgpad --demo --no-engine --preset svgpad-small --save-svg out.svg 
 
 | Package | Description |
 | :--- | :--- |
+| [`cmd/trippad`](./cmd/trippad) | Interactive WGSL shader synthesizer launcher (Experience Mode + `--studio` patchbay), `--load-trip`, `--gallery-dir`, `--mcp-listen` / `--mcp-stdio`, and `--demo` headless `.trip.json`/WGSL/PNG/Motion-Sheet verifier. |
+| [`trippad/app`](./trippad/app) | Declarative `ntlayout` Experience shell (`experience.ntlayout.json`), live 16-slider panel, mouse `uni.mouse` / 3D diorama camera routing, `Live` / `Motion` / `WGSL` / `Split` views, `Ctrl+F` fullscreen, slash commands, and `Ctrl+G` Studio switching. |
+| [`trippad/nodes`](./trippad/nodes) | Nebula shader nodes: `agent/trip-coder@1`, `transform/trip-doc@1` (stateful `naga`-validated WGSL + zero-recompile uniform streaming), and `transform/trip-sheet@1` (2×2 `T=0.0s..2.6s` temporal motion contact sheet + `% motion` delta). |
+| [`trippad/tripdoc`](./trippad/tripdoc) | `.trip.json` preset compatibility (`{name, shader, params, values}`), `// @param` WGSL directive parser, pure-Go `gogpu/naga` line-mapped diagnostics, content-addressed `GalleryStore`, built-in starters, and `trip_*` Fantasy tools. |
+| [`trippad/presets`](./trippad/presets) | Embedded Nebula YAML patches: `trippad-small.yaml`, `trippad-vision-loop.yaml`, `trippad-multipass.yaml`, and `trippad-3d-stage.yaml`. |
 | [`cmd/cadpad`](./cmd/cadpad) | Interactive 3D CAD launcher (Experience Mode + `--studio` patchbay), `--mcp-listen` live co-editing bridge, `--mcp-stdio` server, and `--demo` headless Lua/STL/PNG/Sheet verifier. |
 | [`cadpad/app`](./cadpad/app) | Declarative `ntlayout` Experience shell (`experience.ntlayout.json`), interactive 3D WebGPU stage (`3D` / `Sheet` / `Lua` / `Split`), mouse orbit/pan/zoom routing + 150ms SSAA settle, orthographic slice/part inspection, and `Ctrl+G` Studio switching. |
 | [`cadpad/nodes`](./cadpad/nodes) | Nebula CAD nodes: `agent/cad-coder@1`, `transform/cad-doc@1` (emitting `scene<sdf>`), `gpu/sdf-raymarch@1` (emitting `texture<rgba8>` + `frame<rgba8>` for chaining into `gpu/shader@1`), and `transform/cad-sheet@1` (2×2 labeled `3D ISO + XY + XZ + YZ` contact-sheet rasterizer). |
