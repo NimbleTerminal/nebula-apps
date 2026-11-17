@@ -18,6 +18,7 @@ import (
 	"image/draw"
 	"math"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -354,11 +355,31 @@ func (m *Model) Init() tea.Cmd {
 }
 
 func (m *Model) waitNextTapEvent() tea.Cmd {
+	ctx := m.ctx
+	notify := m.pump.notify
 	return func() tea.Msg {
+		if runtime.GOOS == "js" {
+			// Coalesce burst emissions (~60 Hz ceiling) via a host JS macrotask so Go's
+			// js/wasm scheduler always yields back to browser/Node I/O between redraws.
+			if err := nebula.SleepYield(ctx, 16*time.Millisecond); err != nil {
+				return nil
+			}
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-notify:
+				return expTapWakeMsg{}
+			default:
+			}
+			if err := nebula.SleepYield(ctx, 100*time.Millisecond); err != nil {
+				return nil
+			}
+			return expTapWakeMsg{}
+		}
 		select {
-		case <-m.ctx.Done():
+		case <-ctx.Done():
 			return nil
-		case <-m.pump.notify:
+		case <-notify:
 			return expTapWakeMsg{}
 		}
 	}
@@ -497,6 +518,15 @@ func (m *Model) sendCameraPose(settled bool) {
 func (m *Model) scheduleCamSettle() tea.Cmd {
 	m.settleEpoch++
 	ep := m.settleEpoch
+	ctx := m.ctx
+	if runtime.GOOS == "js" {
+		return func() tea.Msg {
+			if err := nebula.SleepYield(ctx, stageSettleDelay); err != nil {
+				return nil
+			}
+			return stageCamSettleMsg{epoch: ep}
+		}
+	}
 	return tea.Tick(stageSettleDelay, func(time.Time) tea.Msg {
 		return stageCamSettleMsg{epoch: ep}
 	})
@@ -1613,9 +1643,7 @@ func inspectGraphTopology(sp *nodegraph.Spec) graphTopology {
 			t.raymarchIDs = append(t.raymarchIDs, id)
 			t.cameraNodeIDs = append(t.cameraNodeIDs, id)
 		case nebulanodes.GPUScene3DID, nebulanodes.NT3DSurfaceID:
-			if ns.Type == nebulanodes.GPUScene3DID {
-				t.cameraNodeIDs = append(t.cameraNodeIDs, id)
-			} else if ns.Params["mesh"] != nil && ns.Params["mesh"] != "quad" {
+			if ns.Type == nebulanodes.GPUScene3DID || isNT3DCameraSink(sp, id, ns) {
 				t.cameraNodeIDs = append(t.cameraNodeIDs, id)
 			}
 		case nodes.CADSheetID:
@@ -1664,6 +1692,31 @@ func inspectGraphTopology(sp *nodegraph.Spec) graphTopology {
 		t.modelSummary = "live patch"
 	}
 	return t
+}
+
+func isNT3DCameraSink(sp *nodegraph.Spec, nodeID string, ns nodegraph.NodeSpec) bool {
+	mesh, _ := ns.Params["mesh"].(string)
+	if mesh != "" && mesh != "quad" {
+		return true
+	}
+	renderer, _ := ns.Params["renderer"].(string)
+	if renderer == "wireframe" {
+		return true
+	}
+	hasTexEdge := false
+	has3DEdge := false
+	for _, edge := range sp.Edges {
+		if edge.To.Node != nodeID {
+			continue
+		}
+		switch edge.To.Port {
+		case "texture":
+			hasTexEdge = true
+		case "geometry", "scene", "trigger", "camera":
+			has3DEdge = true
+		}
+	}
+	return !hasTexEdge || has3DEdge
 }
 
 func initialPromptFromSpec(sp *nodegraph.Spec, promptNodeID string) string {

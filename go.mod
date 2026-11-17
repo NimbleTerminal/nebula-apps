@@ -5,7 +5,7 @@ go 1.26.8
 require (
 	charm.land/bubbletea/v2 v2.1.1
 	charm.land/fantasy v0.38.1
-	charm.land/lipgloss/v2 v2.1.0
+	charm.land/lipgloss/v2 v2.1.1
 	github.com/NimbleMarkets/oksvg v0.1.6
 	github.com/charmbracelet/x/ansi v0.11.9
 	github.com/chewxy/math32 v1.11.2
@@ -16,9 +16,9 @@ require (
 	github.com/yuin/gopher-lua v1.1.2
 	golang.org/x/image v0.48.0
 	nimbleterminal.dev/nebula v0.0.0
-	nimbleterminal.dev/nt3d v0.9.0
+	nimbleterminal.dev/nt3d v0.11.0
 	nimbleterminal.dev/ntlayout v0.1.0
-	nimbleterminal.dev/ntnodegraph v0.1.0
+	nimbleterminal.dev/ntnodegraph v0.2.0
 	nimbleterminal.dev/ntpicture v0.2.0
 	nimbleterminal.dev/ntsvg v0.6.0
 )
@@ -100,11 +100,5 @@ replace charm.land/bubbletea/v2 => github.com/neomantra/bubbletea/v2 v2.0.0-2026
 // Vector rendering fork used by oksvg, nttypeset, and ntsvg.
 replace github.com/srwiley/rasterx => github.com/neomantra/rasterx v0.1.1
 
-// Local sibling checkouts during active Nebula development.
+// Local sibling checkout during active Nebula development.
 replace nimbleterminal.dev/nebula => ../nebula
-
-replace nimbleterminal.dev/ntlayout => ../ntlayout
-
-replace nimbleterminal.dev/ntnodegraph => ../ntnodegraph
-
-replace nimbleterminal.dev/ntvideo => ../ntvideo

@@ -15,9 +15,11 @@ import (
 	"image/color"
 	"image/draw"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -323,11 +325,31 @@ func (m *Model) Init() tea.Cmd {
 }
 
 func (m *Model) waitNextTapEvent() tea.Cmd {
+	ctx := m.ctx
+	notify := m.pump.notify
 	return func() tea.Msg {
+		if runtime.GOOS == "js" {
+			// Coalesce burst emissions (~60 Hz ceiling) via a host JS macrotask so Go's
+			// js/wasm scheduler always yields back to browser/Node I/O between redraws.
+			if err := nebula.SleepYield(ctx, 16*time.Millisecond); err != nil {
+				return nil
+			}
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-notify:
+				return expTapWakeMsg{}
+			default:
+			}
+			if err := nebula.SleepYield(ctx, 100*time.Millisecond); err != nil {
+				return nil
+			}
+			return expTapWakeMsg{}
+		}
 		select {
-		case <-m.ctx.Done():
+		case <-ctx.Done():
 			return nil
-		case <-m.pump.notify:
+		case <-notify:
 			return expTapWakeMsg{}
 		}
 	}

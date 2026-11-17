@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -626,6 +627,9 @@ func teaProgramOptions(ctx context.Context, stdin io.Reader, stdout io.Writer) [
 	opts := []tea.ProgramOption{
 		tea.WithContext(ctx),
 		tea.WithoutSignalHandler(),
+	}
+	if runtime.GOOS == "js" {
+		opts = append(opts, tea.WithFPS(30))
 	}
 	if stdin != nil && stdin != os.Stdin {
 		opts = append(opts, tea.WithInput(stdin))
