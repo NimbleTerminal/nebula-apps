@@ -4,7 +4,9 @@
 package llm
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -214,5 +216,190 @@ func TestInjectedHTTPClientEnforcesCapabilitySeam(t *testing.T) {
 	}
 	if len(models) != 2 || models[0] != "gemma3-4b" || models[1] != "qwen3-8b" {
 		t.Fatalf("models = %v, want [gemma3-4b qwen3-8b]", models)
+	}
+}
+
+func TestOpenAICompatToolSchemaWireFormatAndLogging(t *testing.T) {
+	ctx := context.Background()
+
+	var logBuf bytes.Buffer
+	SetLogWriter(&logBuf)
+	defer SetLogWriter(nil)
+
+	var capturedBody []byte
+	httpClient := &http.Client{
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			var err error
+			capturedBody, err = io.ReadAll(req.Body)
+			if err != nil {
+				return nil, err
+			}
+			sse := "data: {\"id\":\"1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+				Body:       io.NopCloser(strings.NewReader(sse)),
+			}, nil
+		}),
+	}
+
+	// Include both a flat property map AND a legacy wrapped {"type":"object","properties":...}
+	// to verify normalizeToolParameters prevents double-wrapping on Kronk / OpenAI endpoints.
+	client, err := New(ctx, Config{
+		Provider:   "kronk",
+		BaseURL:    "http://localhost:11435/v1",
+		Model:      "qwen3-coder",
+		HTTPClient: httpClient,
+	},
+		Tool{
+			Name:        "flat_tool",
+			Description: "flat properties map",
+			Parameters: map[string]any{
+				"commands": map[string]any{"type": "string"},
+			},
+			Required: []string{"commands"},
+			Run:      func(context.Context, string) (string, error) { return "ok", nil },
+		},
+		Tool{
+			Name:        "wrapped_tool",
+			Description: "wrapped JSON schema",
+			Parameters: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"count": map[string]any{"type": "integer"},
+				},
+				"required": []string{"count"},
+			},
+			Run: func(context.Context, string) (string, error) { return "ok", nil },
+		},
+	)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	if err := client.Stream(ctx, Request{
+		Messages: []Message{{Role: RoleUser, Content: "draw"}},
+	}, Handlers{}); err != nil {
+		t.Fatalf("Stream: %v", err)
+	}
+
+	// Strict Kronk-style Go struct unmarshal check: every entry in parameters.properties
+	// MUST unmarshal into a JSON object struct (never a bare string like `"type": "object"`).
+	var wireReq struct {
+		Tools []struct {
+			Type     string `json:"type"`
+			Function struct {
+				Name       string `json:"name"`
+				Parameters struct {
+					Type       string `json:"type"`
+					Properties map[string]struct {
+						Type string `json:"type"`
+					} `json:"properties"`
+					Required []string `json:"required"`
+				} `json:"parameters"`
+			} `json:"function"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(capturedBody, &wireReq); err != nil {
+		t.Fatalf("wire tool schema failed strict Go struct unmarshaling: %v\nbody=%s", err, string(capturedBody))
+	}
+	if len(wireReq.Tools) != 2 {
+		t.Fatalf("expected 2 tools on wire, got %d", len(wireReq.Tools))
+	}
+	if wireReq.Tools[0].Function.Parameters.Properties["commands"].Type != "string" {
+		t.Fatalf("unexpected flat_tool schema: %+v", wireReq.Tools[0])
+	}
+	if wireReq.Tools[1].Function.Parameters.Properties["count"].Type != "integer" {
+		t.Fatalf("unexpected wrapped_tool schema: %+v", wireReq.Tools[1])
+	}
+	if !strings.Contains(logBuf.String(), "[llm.stream]") || !strings.Contains(logBuf.String(), "[llm.finish]") {
+		t.Fatalf("expected structured log entries, got:\n%s", logBuf.String())
+	}
+}
+
+func TestLeakedQwenFunctionXMLToolRecovery(t *testing.T) {
+	ctx := context.Background()
+
+	var (
+		turn      int
+		listed    int
+		savedName string
+		savedBody string
+	)
+	client, err := New(ctx, Config{
+		Provider:  "mock",
+		Model:     "qwen3-coder:30b",
+		MaxRounds: 6,
+		MockResponder: func(_ context.Context, _ string, _ fantasy.Call) (MockTurn, error) {
+			turn++
+			switch turn {
+			case 1:
+				// Exact failure mode observed from qwen3-coder:30b on Ollama:
+				// bare <function=...> emitted without outer <tool_call>...</tool_call>.
+				return MockTurn{
+					Text: "I'll save those parametric CAD modules to the library for future use.\n\n<function=lib_list>\n</function>",
+				}, nil
+			case 2:
+				return MockTurn{
+					Text: "<function=lib_write>\n<parameter=module>\ngears.ratio_3_1\n</parameter>\n<parameter=content>\nlocal M = {}\nreturn M\n</parameter>\n</function>",
+				}, nil
+			default:
+				return MockTurn{
+					Text: "Saved gears.ratio_3_1 to the parametric library.",
+				}, nil
+			}
+		},
+	},
+		Tool{
+			Name:        "lib_list",
+			Description: "list modules",
+			Parameters:  map[string]any{},
+			Run: func(context.Context, string) (string, error) {
+				listed++
+				return "std.gears, std.fasteners", nil
+			},
+		},
+		Tool{
+			Name:        "lib_write",
+			Description: "save module",
+			Parameters: map[string]any{
+				"module":  map[string]any{"type": "string"},
+				"content": map[string]any{"type": "string"},
+			},
+			Required: []string{"module", "content"},
+			Run: func(_ context.Context, input string) (string, error) {
+				var p struct {
+					Module  string `json:"module"`
+					Content string `json:"content"`
+				}
+				if err := json.Unmarshal([]byte(input), &p); err != nil {
+					return "", err
+				}
+				savedName = p.Module
+				savedBody = p.Content
+				return "Saved " + p.Module, nil
+			},
+		},
+	)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	var toolCalls []string
+	if err := client.Stream(ctx, Request{
+		Messages: []Message{{Role: RoleUser, Content: "save those modules"}},
+	}, Handlers{
+		OnToolCall: func(name, _ string) {
+			toolCalls = append(toolCalls, name)
+		},
+	}); err != nil {
+		t.Fatalf("Stream: %v", err)
+	}
+
+	if listed != 1 || savedName != "gears.ratio_3_1" || !strings.Contains(savedBody, "return M") {
+		t.Fatalf("expected leaked XML tool calls to execute (listed=%d savedName=%q savedBody=%q)", listed, savedName, savedBody)
+	}
+	if len(toolCalls) != 2 || toolCalls[0] != "lib_list" || toolCalls[1] != "lib_write" {
+		t.Fatalf("unexpected OnToolCall sequence: %v", toolCalls)
 	}
 }

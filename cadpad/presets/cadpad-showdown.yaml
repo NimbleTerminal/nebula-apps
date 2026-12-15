@@ -27,6 +27,15 @@ nodes:
       x: 680
       y: 90
       label: "CAD Evaluator A"
+  repair_a:
+    type: transform/gate@1
+    params:
+      open: true
+      max_passes: 4
+    ui:
+      x: 680
+      y: 210
+      label: "Auto-Repair A (4x)"
   raymarch_a:
     type: gpu/sdf-raymarch@1
     capabilities:
@@ -54,6 +63,15 @@ nodes:
       x: 680
       y: 350
       label: "CAD Evaluator B"
+  repair_b:
+    type: transform/gate@1
+    params:
+      open: true
+      max_passes: 4
+    ui:
+      x: 680
+      y: 470
+      label: "Auto-Repair B (4x)"
   raymarch_b:
     type: gpu/sdf-raymarch@1
     capabilities:
@@ -78,17 +96,37 @@ nodes:
       y: 90
       label: "Primary Viewport (Tap raymarch_b to compare)"
 edges:
+  - from: prompt.bang
+    to: repair_a.reset
+    kind: event
+  - from: prompt.bang
+    to: repair_b.reset
+    kind: event
   - from: prompt.prompt
     to: coder_a.prompt
   - from: prompt.prompt
     to: coder_b.prompt
   - from: coder_a.lua
     to: doc_a.lua
+  - from: doc_a.lua
+    to: coder_a.lua
+  - from: doc_a.error
+    to: repair_a.in
+  - from: repair_a.string
+    to: coder_a.repair
+    kind: frame
   - from: doc_a.scene
     to: raymarch_a.scene
   - from: raymarch_a.texture
     to: viewport.texture
   - from: coder_b.lua
     to: doc_b.lua
+  - from: doc_b.lua
+    to: coder_b.lua
+  - from: doc_b.error
+    to: repair_b.in
+  - from: repair_b.string
+    to: coder_b.repair
+    kind: frame
   - from: doc_b.scene
     to: raymarch_b.scene

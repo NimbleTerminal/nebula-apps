@@ -1,0 +1,81 @@
+version: 1
+name: glyphpad-small
+description: "Tool-free Unicode & Braille glyph pipeline optimized for small local models (0.6B-8B) with incremental JSON streaming and a bounded syntax/bounds repair loop."
+nodes:
+  prompt:
+    type: source/prompt@1
+    params:
+      prompt: "Celestial brass astrolabe with orbital rings and cardinal star markers"
+      emit_initial: true
+    ui:
+      x: 60
+      y: 120
+      label: "Prompt Source"
+  coder:
+    type: agent/glyph-coder@1
+    params:
+      provider: mock
+      model: mock-glyph-v1
+      mode: raw
+      width: 64
+      height: 24
+    ui:
+      x: 360
+      y: 120
+      label: "Glyph Coder (Raw JSON)"
+  doc:
+    type: transform/glyph-doc@1
+    params:
+      starter: solar-orrery
+      width: 64
+      height: 24
+    ui:
+      x: 680
+      y: 120
+      label: "Glyph Validator + Stepper"
+  repair_gate:
+    type: transform/gate@1
+    params:
+      open: true
+      max_passes: 2
+    ui:
+      x: 680
+      y: 340
+      label: "Auto-Repair Budget (2x)"
+  raster:
+    type: transform/glyph-raster@1
+    params:
+      width: 64
+      height: 24
+      rulers: false
+    ui:
+      x: 1000
+      y: 120
+      label: "JetBrains Mono Rasterizer"
+  viewport:
+    type: surface/image@1
+    params:
+      mode: auto
+    ui:
+      x: 1300
+      y: 120
+      label: "Glyph Viewport"
+edges:
+  - from: prompt.prompt
+    to: coder.prompt
+  - from: prompt.bang
+    to: repair_gate.reset
+    kind: event
+  - from: coder.glyph
+    to: doc.glyph
+  - from: doc.spec
+    to: coder.spec
+  - from: doc.tty
+    to: raster.tty
+  - from: raster.frame
+    to: viewport.frame
+  - from: doc.error
+    to: repair_gate.in
+  - from: repair_gate.string
+    to: coder.repair
+    kind: frame

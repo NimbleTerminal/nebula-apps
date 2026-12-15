@@ -101,6 +101,18 @@ func CADCoderDescriptor() nebula.NodeDescriptor {
 					Max:         nodegraph.FloatBound(32),
 					Description: "Maximum tool-calling rounds per turn in tools mode.",
 				},
+				{
+					Name:        "library_dir",
+					Type:        nodegraph.ParamString,
+					Default:     "",
+					Description: "Optional *os.Root-confined directory of reusable parametric `.lua` CAD modules accessible via require(...) and lib_* tools.",
+				},
+				{
+					Name:        "library_writable",
+					Type:        nodegraph.ParamBool,
+					Default:     true,
+					Description: "Allow lib_write and lib_edit to save reusable parametric `.lua` modules into library_dir.",
+				},
 			},
 			Backends: []string{nebula.BackendName},
 		},
@@ -136,6 +148,7 @@ type cadCoderJob struct {
 type cadCoderNode struct {
 	host          nebula.HostServices
 	baseCfg       llm.Config
+	lib           *caddoc.Library
 	mode          string
 	defaultSystem string
 	defaultTemp   float64
@@ -144,6 +157,7 @@ type cadCoderNode struct {
 	activeCancel  context.CancelFunc
 	lastPrompt    string
 	lastCandidate string
+	repairCount   int
 	jobsCh        chan cadCoderJob
 }
 
@@ -176,9 +190,26 @@ func newCADCoderNode(init nebula.NodeInit) (nebula.Node, error) {
 		MockResponder:   cadMockResponder,
 	}
 
+	libDir := strings.TrimSpace(init.Params.String("library_dir", ""))
+	libWritable := init.Params.Bool("library_writable", true)
+	var cadLib *caddoc.Library
+	if libDir != "" {
+		var err error
+		cadLib, err = caddoc.NewLibrary(caddoc.LibraryConfig{
+			Root:       libDir,
+			AllowWrite: libWritable,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", nodegraph.ErrInvalidParam, err)
+		}
+	} else {
+		cadLib = caddoc.DefaultReadOnlyLibrary()
+	}
+
 	return &cadCoderNode{
 		host:          init.Host,
 		baseCfg:       cfg,
+		lib:           cadLib,
 		mode:          mode,
 		defaultSystem: init.Params.String("system", ""),
 		defaultTemp:   temp,
@@ -217,6 +248,7 @@ func (n *cadCoderNode) OnInput(_ context.Context, inlet string, val nebula.Value
 	case "prompt":
 		n.lastPrompt = text
 		n.lastCandidate = ""
+		n.repairCount = 0
 		if n.activeCancel != nil {
 			n.activeCancel()
 		}
@@ -224,21 +256,25 @@ func (n *cadCoderNode) OnInput(_ context.Context, inlet string, val nebula.Value
 		job = cadCoderJob{
 			kind:        cadTriggerPrompt,
 			prompt:      text,
+			baseLua:     coldLua,
 			system:      sysOverride,
 			temperature: temp,
 		}
 	case "repair":
+		n.repairCount++
 		baseLua := n.lastCandidate
 		if baseLua == "" {
 			baseLua = coldLua
 		}
+		repairTemp := min(0.65, temp+0.15*float64(n.repairCount))
+		llm.Logf("[cad-coder.repair] attempt=%d temp=%.2f feedback=%s", n.repairCount, repairTemp, text)
 		job = cadCoderJob{
 			kind:        cadTriggerRepair,
 			prompt:      n.lastPrompt,
 			feedback:    text,
 			baseLua:     baseLua,
 			system:      sysOverride,
-			temperature: temp,
+			temperature: repairTemp,
 		}
 	case "critique":
 		baseLua := coldLua
@@ -329,17 +365,19 @@ func (n *cadCoderNode) executeJob(parentCtx context.Context, job cadCoderJob, ou
 	)
 
 	if useTools {
-		draft = caddoc.NewDraft(job.baseLua, func(doc *caddoc.Document) {
+		draft = caddoc.NewDraftWithLibrary(job.baseLua, n.lib, func(doc *caddoc.Document) {
 			if turnCtx.Err() != nil || doc == nil || doc.Lua == lastStreamedValid {
 				return
 			}
 			lastStreamedValid = doc.Lua
 			_ = emitStringBestEffort(turnCtx, out, "lua", doc.Lua)
 		})
-		tools = caddoc.BuildTools(draft)
+		tools = caddoc.BuildToolsWithLibrary(draft, n.lib)
 	}
 
-	client, err := llm.New(turnCtx, n.baseCfg, tools...)
+	runCfg := n.baseCfg
+	runCfg.Temperature = job.temperature
+	client, err := llm.New(turnCtx, runCfg, tools...)
 	if err != nil {
 		return err
 	}
@@ -347,9 +385,9 @@ func (n *cadCoderNode) executeJob(parentCtx context.Context, job cadCoderJob, ou
 	sysPrompt := strings.TrimSpace(job.system)
 	if sysPrompt == "" {
 		if useTools {
-			sysPrompt = caddoc.ToolModeSystemPrompt
+			sysPrompt = caddoc.BuildSystemPrompt(caddoc.ToolModeSystemPrompt, n.lib)
 		} else {
-			sysPrompt = caddoc.RawModeSystemPrompt
+			sysPrompt = caddoc.BuildSystemPrompt(caddoc.RawModeSystemPrompt, n.lib)
 		}
 	}
 
@@ -433,6 +471,9 @@ func (n *cadCoderNode) Close() error {
 		n.activeCancel()
 	}
 	n.mu.Unlock()
+	if n.lib != nil && n.lib != caddoc.DefaultReadOnlyLibrary() {
+		_ = n.lib.Close()
+	}
 	return nil
 }
 
@@ -444,8 +485,8 @@ func resolveCADToolsMode(mode, modelID string) bool {
 		return true
 	default:
 		lower := strings.ToLower(modelID)
-		for _, tinyTag := range []string{"0.5b", "0.6b", "1b", "1.5b", "1.7b", "2b", "3b", ":mini", "-mini", "nano"} {
-			if strings.Contains(lower, tinyTag) && !strings.Contains(lower, "gpt-4") && !strings.Contains(lower, "gpt-5") {
+		for _, tinyTag := range []string{"0.5b", "0.6b", "1b", "1.5b", "1.7b", "2b", "3b", "4b", "7b", "8b", ":mini", "-mini", "nano"} {
+			if strings.Contains(lower, tinyTag) && !strings.Contains(lower, "gpt-4") && !strings.Contains(lower, "gpt-5") && !strings.Contains(lower, "30b") && !strings.Contains(lower, "70b") {
 				return false
 			}
 		}
@@ -469,17 +510,17 @@ func buildCADUserPrompt(job cadCoderJob, useTools bool) string {
 			b.WriteString(job.prompt)
 			b.WriteString("\n\n")
 		}
-		if !useTools && strings.TrimSpace(job.baseLua) != "" {
+		if strings.TrimSpace(job.baseLua) != "" {
 			b.WriteString("Previous broken Lua script:\n```lua\n")
 			b.WriteString(job.baseLua)
 			b.WriteString("\n```\n\n")
 		}
-		b.WriteString("Lua / SDF evaluation error:\n")
+		b.WriteString("Lua 5.1 / SDF evaluation error:\n")
 		b.WriteString(job.feedback)
 		if useTools {
-			b.WriteString("\n\nFix the issue using lua_read / lua_replace / lua_write so sdf.register(...) succeeds.")
+			b.WriteString("\n\nFix the issue using lua_replace or lua_write (strict Lua 5.1 syntax) until evaluation reports Valid:.")
 		} else {
-			b.WriteString("\n\nReturn ONLY the complete corrected Lua script.")
+			b.WriteString("\n\nReturn ONLY the complete corrected Lua 5.1 script.")
 		}
 
 	case cadTriggerCritique:
@@ -508,8 +549,14 @@ func buildCADUserPrompt(job cadCoderJob, useTools bool) string {
 }
 
 func resolveFinalCADCandidate(useTools bool, draft *caddoc.Draft, assistantText string) string {
-	if useTools && draft != nil && strings.TrimSpace(draft.Snapshot()) != "" {
-		return strings.TrimSpace(draft.Snapshot())
+	if useTools {
+		if draft != nil && draft.Modified() && strings.TrimSpace(draft.Snapshot()) != "" {
+			return strings.TrimSpace(draft.Snapshot())
+		}
+		if extracted, err := caddoc.ExtractLua(assistantText); err == nil && caddoc.LooksLikeLuaCAD(extracted) {
+			return extracted
+		}
+		return ""
 	}
 	if extracted, err := caddoc.ExtractLua(assistantText); err == nil && strings.TrimSpace(extracted) != "" {
 		return extracted

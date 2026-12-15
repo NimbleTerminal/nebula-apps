@@ -78,6 +78,7 @@ type Config struct {
 	Studio       *studio.Model
 	StartStudio  bool
 	ExportPrefix string
+	Library      *caddoc.Library
 	Width        int
 	Height       int
 }
@@ -133,6 +134,7 @@ type graphTopology struct {
 	modelSummary  string
 	promptNodeID  string
 	docNodeIDs    []string
+	repairGateIDs []string
 	raymarchIDs   []string
 	stageImageIDs []string
 	sheetNodeIDs  []string
@@ -158,6 +160,7 @@ type Model struct {
 	studio       *studio.Model
 	inStudio     bool
 	exportPrefix string
+	lib          *caddoc.Library
 
 	ctr           *term.Container
 	viewportSlot  *viewportSlotModel
@@ -256,11 +259,17 @@ func New(ctx context.Context, cfg Config) (*Model, error) {
 	prSlot := newPromptSlotModel(initialPrompt)
 	prSlot.hint = "Enter ⏎"
 
+	cadLib := cfg.Library
+	if cadLib == nil {
+		cadLib = caddoc.DefaultReadOnlyLibrary()
+	}
+
 	m := &Model{
 		ctx:           ctx,
 		studio:        cfg.Studio,
 		inStudio:      cfg.StartStudio,
 		exportPrefix:  strings.TrimSpace(cfg.ExportPrefix),
+		lib:           cadLib,
 		ctr:           ctr,
 		viewportSlot:  vpSlot,
 		promptSlot:    prSlot,
@@ -686,6 +695,7 @@ func (m *Model) DrainEvents() tea.Cmd {
 				if s, ok := ev.Value.StringVal(); ok && strings.TrimSpace(s) != "" {
 					firstLine := strings.SplitN(strings.TrimSpace(s), "\n", 2)[0]
 					m.appendActivity("⚠ Lua/SDF repair: " + firstLine)
+					m.statusNotice = "Repairing Lua SDF error…"
 				}
 			case "meta":
 				if raw, ok := ev.Value.JSON(); ok {
@@ -710,6 +720,14 @@ func (m *Model) DrainEvents() tea.Cmd {
 			switch ev.Outlet {
 			case "stream":
 				if delta, ok := ev.Value.StringVal(); ok && delta != "" {
+					if strings.HasPrefix(delta, "[error] ") {
+						delete(m.activeWorkers, ev.NodeID)
+						delete(m.liveStreams, ev.NodeID)
+						errMsg := strings.TrimSpace(strings.TrimPrefix(delta, "[error] "))
+						m.appendActivity("⚠ " + ev.NodeID + ": " + errMsg)
+						m.statusNotice = "LLM error — see stream / --log-file"
+						continue
+					}
 					m.activeWorkers[ev.NodeID] = true
 					cur := m.liveStreams[ev.NodeID] + delta
 					if len(cur) > 600 {
@@ -737,6 +755,12 @@ func (m *Model) DrainEvents() tea.Cmd {
 					}
 				}
 			}
+		}
+
+		if slices.Contains(m.topo.repairGateIDs, ev.NodeID) && ev.Outlet == "blocked" {
+			delete(m.activeWorkers, "coder")
+			m.appendActivity("⚠ Auto-repair budget exhausted — edit prompt or press Enter to retry")
+			m.statusNotice = "Auto-repair budget exhausted"
 		}
 
 		if slices.Contains(m.topo.visionIDs, ev.NodeID) && ev.Outlet == "verdict" {
@@ -811,18 +835,26 @@ func (m *Model) buildStageImage() *image.RGBA {
 	return composeSideBySide(ordered)
 }
 
-// SubmitPrompt injects text into the graph's prompt source node (or triggers a bang when blank).
-func (m *Model) SubmitPrompt(text string) {
+// SubmitPrompt handles `/lib` parametric library commands (`/lib list`, `/lib search <q>`,
+// `/lib show <mod>`, `/lib save <mod>`), `/help`, and `/quit`, or injects natural-language
+// prompts into the graph's prompt source node.
+func (m *Model) SubmitPrompt(text string) tea.Cmd {
+	trimmed := strings.TrimSpace(text)
+	if strings.HasPrefix(trimmed, "/") {
+		cmd := m.executeSlashCommand(trimmed)
+		m.promptSlot.SetValue("")
+		return cmd
+	}
+
 	eng := m.studio.Engine()
 	if eng == nil || m.topo.promptNodeID == "" {
-		return
+		return nil
 	}
-	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
 		_ = eng.SendInput(m.ctx, m.topo.promptNodeID, "trigger", nebula.BangValue())
 		m.appendActivity("⚡ Re-triggered prompt source")
 		m.statusNotice = "Triggered CAD generation"
-		return
+		return nil
 	}
 	if len(m.promptHistory) == 0 || m.promptHistory[len(m.promptHistory)-1] != trimmed {
 		m.promptHistory = append(m.promptHistory, trimmed)
@@ -835,6 +867,130 @@ func (m *Model) SubmitPrompt(text string) {
 	_ = eng.SendInput(m.ctx, m.topo.promptNodeID, "prompt", nebula.MustStringValue(trimmed))
 	m.appendActivity("▸ Prompt: " + trimmed)
 	m.statusNotice = "Generating 3D CAD…"
+	return nil
+}
+
+func (m *Model) executeSlashCommand(line string) tea.Cmd {
+	fields := strings.Fields(line)
+	if len(fields) == 0 {
+		return nil
+	}
+	switch strings.ToLower(fields[0]) {
+	case "/lib":
+		sub := "list"
+		if len(fields) >= 2 {
+			sub = strings.ToLower(fields[1])
+		}
+		switch sub {
+		case "list", "ls":
+			mods, err := m.lib.ListModules()
+			if err != nil {
+				m.statusNotice = "Library error: " + err.Error()
+				return nil
+			}
+			m.appendActivity(fmt.Sprintf("📚 Parametric Library (%d module(s)):", len(mods)))
+			for _, mod := range mods {
+				tag := "saved"
+				if mod.Builtin {
+					tag = "builtin"
+				}
+				entry := fmt.Sprintf("  • %s [%s]", mod.Name, tag)
+				if len(mod.Exports) > 0 {
+					entry += " → " + strings.Join(mod.Exports, ", ")
+				} else if mod.Description != "" {
+					entry += " — " + mod.Description
+				}
+				m.appendActivity(entry)
+			}
+			m.statusNotice = fmt.Sprintf("Listed %d parametric module(s)", len(mods))
+			return nil
+
+		case "search":
+			if len(fields) < 3 {
+				m.statusNotice = "Usage: /lib search <query>"
+				return nil
+			}
+			q := strings.Join(fields[2:], " ")
+			res, err := m.lib.SearchModules(q, false, false, 15)
+			if err != nil {
+				m.statusNotice = "Search error: " + err.Error()
+				return nil
+			}
+			for _, ln := range strings.Split(res, "\n") {
+				m.appendActivity("📚 " + ln)
+			}
+			m.statusNotice = "Searched library for " + q
+			return nil
+
+		case "show", "read":
+			if len(fields) < 3 {
+				m.statusNotice = "Usage: /lib show <module>"
+				return nil
+			}
+			modName, src, ok, err := m.lib.ResolveSource(fields[2])
+			if err != nil || !ok {
+				m.statusNotice = fmt.Sprintf("Module %q not found", fields[2])
+				return nil
+			}
+			m.currentLua = src
+			m.sourceScrl = 0
+			m.ctr.SetScroll("cad-source", 0, 0)
+			var cmd tea.Cmd
+			if m.viewMode != ViewSource && m.viewMode != ViewSplit {
+				cmd = m.SetViewMode(ViewSplit)
+			}
+			m.statusNotice = "Viewing module: " + modName
+			return cmd
+
+		case "save":
+			if len(fields) < 3 {
+				m.statusNotice = "Usage: /lib save <module_name>"
+				return nil
+			}
+			if !m.lib.AllowWrite() {
+				m.statusNotice = "Library write access is disabled (launch without --cad-lib-readonly)"
+				return nil
+			}
+			if strings.TrimSpace(m.currentLua) == "" {
+				m.statusNotice = "No Lua CAD script to save yet"
+				return nil
+			}
+			modID, _, nErr := caddoc.NormalizeModuleName(fields[2])
+			if nErr != nil {
+				m.statusNotice = nErr.Error()
+				return nil
+			}
+			src := m.currentLua
+			if _, vErr := m.lib.ValidateModuleSource(m.ctx, modID, src); vErr != nil {
+				src = caddoc.WrapSceneAsModule(modID, m.currentLua)
+			}
+			info, wErr := m.lib.WriteModule(m.ctx, modID, src)
+			if wErr != nil {
+				m.statusNotice = "Save module failed: " + wErr.Error()
+				return nil
+			}
+			m.appendActivity(fmt.Sprintf("💾 Saved parametric module %q (%s) — use require(%q)", info.Name, info.Path, info.Name))
+			m.statusNotice = "Saved library module: " + info.Name
+			return nil
+
+		default:
+			m.statusNotice = "Usage: /lib [list | search <q> | show <mod> | save <mod>]"
+			return nil
+		}
+
+	case "/help":
+		if !m.showHelp {
+			return m.ToggleHelp()
+		}
+		return nil
+
+	case "/quit", "/exit":
+		return m.quitAll(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+
+	default:
+		m.statusNotice = "Unknown command " + fields[0] + " (try /lib list, /lib search <q>, /lib show <mod>, /lib save <mod>, /help)"
+		return nil
+	}
 }
 
 // UndoDoc sends an undo event to all transform/cad-doc@1 nodes in the graph.
@@ -1038,8 +1194,12 @@ func (m *Model) handleExperienceKey(ev tea.KeyPressMsg) tea.Cmd {
 	case "ctrl+y":
 		m.RedoDoc()
 		return nil
-	case "ctrl+k":
+	case "f3", "alt+k":
 		return m.ToggleCriticGate()
+	case "ctrl+k":
+		if !m.promptSlot.Focused() {
+			return m.ToggleCriticGate()
+		}
 	case "ctrl+e":
 		if _, _, _, err := m.ExportArtifacts(); err != nil {
 			m.statusNotice = "Export: " + err.Error()
@@ -1061,8 +1221,7 @@ func (m *Model) handleExperienceKey(ev tea.KeyPressMsg) tea.Cmd {
 			m.statusNotice = "Command mode — drag/arrows orbit, Tab proj, [/] parts, 1..4 view, / prompt"
 			return nil
 		case "enter":
-			m.SubmitPrompt(m.promptSlot.Value())
-			return nil
+			return m.SubmitPrompt(m.promptSlot.Value())
 		case "up":
 			m.stepHistory(-1)
 			return nil
@@ -1312,6 +1471,8 @@ func (m *Model) executeTopPill(id string) tea.Cmd {
 		m.RedoDoc()
 	case "critique":
 		return m.ToggleCriticGate()
+	case "lib":
+		return m.executeSlashCommand("/lib list")
 	case "export":
 		if _, _, _, err := m.ExportArtifacts(); err != nil {
 			m.statusNotice = "Export: " + err.Error()
@@ -1421,7 +1582,9 @@ func (m *Model) renderTopBar(r term.CellRect) string {
 		}
 		pills = append(pills, pillSpec{id: "critique", label: lbl, active: open})
 	}
+	libMods, _ := m.lib.ListModules()
 	pills = append(pills,
+		pillSpec{id: "lib", label: fmt.Sprintf("📚Lib(%d)", len(libMods))},
 		pillSpec{id: "export", label: "💾Export"},
 		pillSpec{id: "studio", label: "🎛Patchbay ^G"},
 		pillSpec{id: "help", label: "?Help", active: m.showHelp},
@@ -1587,7 +1750,8 @@ func (m *Model) renderHelpModalSlot(r term.CellRect) string {
 		k.Render("Stage, Critic & Exports"),
 		d.Render("  F2 / Ctrl+T          Cycle stage: [1:3D] → [2:4-View Sheet] → [3:Lua] → [4:Split]"),
 		d.Render("  Ctrl+Z / Ctrl+Y      Undo / Redo validated Lua SDF revisions"),
-		d.Render("  Ctrl+K               Toggle 4-View Contact-Sheet Vision Critic Gate"),
+		d.Render("  Ctrl+K / Ctrl+U      Clear prompt input line  │  /lib [list|search|show|save]"),
+		d.Render("  F3 / Alt+K           Toggle 4-View Contact-Sheet Vision Critic Gate"),
 		d.Render("  Ctrl+E               Export <patch>.lua, <patch>.stl, and <patch>.png"),
 		"",
 		k.Render("Live Nebula Patchbay"),
@@ -1675,6 +1839,13 @@ func inspectGraphTopology(sp *nodegraph.Spec) graphTopology {
 				t.criticGateID = e.From.Node
 			}
 		}
+		if slices.Contains(t.coderIDs, e.To.Node) && e.To.Port == "repair" {
+			if src, ok := sp.Nodes[e.From.Node]; ok && src.Type == svgnodes.GateID {
+				if !slices.Contains(t.repairGateIDs, e.From.Node) {
+					t.repairGateIDs = append(t.repairGateIDs, e.From.Node)
+				}
+			}
+		}
 	}
 
 	if len(t.raymarchIDs) > 1 {
@@ -1727,6 +1898,9 @@ func initialPromptFromSpec(sp *nodegraph.Spec, promptNodeID string) string {
 	if !ok {
 		return ""
 	}
+	if emit, hasEmit := ns.Params["emit_initial"].(bool); hasEmit && !emit {
+		return ""
+	}
 	s, _ := ns.Params["prompt"].(string)
 	return s
 }
@@ -1743,7 +1917,8 @@ func wrapPlainLines(text string, width int) []string {
 		wrapped := ansi.Wordwrap(line, width, "")
 		for _, wl := range strings.Split(wrapped, "\n") {
 			if ansi.StringWidth(wl) > width {
-				wl = ansi.Truncate(wl, width, "…")
+				out = append(out, strings.Split(ansi.Hardwrap(wl, width, true), "\n")...)
+				continue
 			}
 			out = append(out, wl)
 		}

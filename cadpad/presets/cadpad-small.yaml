@@ -16,11 +16,11 @@ nodes:
     params:
       provider: mock
       model: mock-cad-v1
-      mode: raw
+      mode: auto
     ui:
       x: 360
       y: 120
-      label: "CAD Coder (Raw Lua)"
+      label: "CAD Coder (Auto: Raw <=8B / Tools >8B)"
   doc:
     type: transform/cad-doc@1
     ui:
@@ -31,11 +31,11 @@ nodes:
     type: transform/gate@1
     params:
       open: true
-      max_passes: 2
+      max_passes: 4
     ui:
       x: 680
       y: 350
-      label: "Auto-Repair Budget (2x)"
+      label: "Auto-Repair Budget (4x)"
   raymarch:
     type: gpu/sdf-raymarch@1
     capabilities:

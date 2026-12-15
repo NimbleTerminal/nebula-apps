@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"nimbleterminal.dev/nebula"
+	"nimbleterminal.dev/nebula-apps/cadpad/caddoc"
 	"nimbleterminal.dev/nebula-apps/cadpad/nodes"
 	"nimbleterminal.dev/nebula-apps/cadpad/presets"
 	"nimbleterminal.dev/nebula/studio"
@@ -51,9 +52,17 @@ func TestCADPadExperienceOrbitSheetExportAndStudioToggle(t *testing.T) {
 	defer func() { _ = st.Shutdown() }()
 
 	tmpDir := t.TempDir()
+	libDir := filepath.Join(tmpDir, "cadlib")
+	cadLib, err := caddoc.NewLibrary(caddoc.LibraryConfig{Root: libDir, AllowWrite: true})
+	if err != nil {
+		t.Fatalf("caddoc.NewLibrary: %v", err)
+	}
+	defer func() { _ = cadLib.Close() }()
+
 	ui, err := New(ctx, Config{
 		Studio:       st,
 		ExportPrefix: filepath.Join(tmpDir, "test-part"),
+		Library:      cadLib,
 		Width:        128,
 		Height:       38,
 	})
@@ -110,6 +119,26 @@ func TestCADPadExperienceOrbitSheetExportAndStudioToggle(t *testing.T) {
 		if statErr != nil || info.Size() == 0 {
 			t.Fatalf("expected non-empty exported artifact %q (err=%v)", p, statErr)
 		}
+	}
+
+	// Save current procedural scene into parametric library via /lib save, then list & show
+	_ = ui.SubmitPrompt("/lib save brackets.saved_part")
+	if _, statErr := os.Stat(filepath.Join(libDir, "brackets", "saved_part.lua")); statErr != nil {
+		t.Fatalf("expected /lib save to persist brackets/saved_part.lua: %v", statErr)
+	}
+	_ = ui.SubmitPrompt("/lib list")
+	_ = ui.SubmitPrompt("/lib search brackets")
+	_ = ui.SubmitPrompt("/lib show std.fasteners")
+	if !strings.Contains(ui.CurrentLua(), "counterbore_cutter") {
+		t.Fatalf("expected /lib show std.fasteners to load module source, got %q", ui.CurrentLua())
+	}
+
+	// Verify Ctrl+K clears focused prompt input without toggling Vision Critic Gate
+	ui.promptSlot.SetValue("draft prompt to clear")
+	_ = ui.promptSlot.Focus()
+	_, _ = ui.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+	if ui.promptSlot.Value() != "" {
+		t.Fatalf("expected Ctrl+K to clear prompt input, got %q", ui.promptSlot.Value())
 	}
 
 	// Toggle into Studio Patchbay and back via Ctrl+G

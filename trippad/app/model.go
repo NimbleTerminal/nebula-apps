@@ -956,6 +956,14 @@ func (m *Model) DrainEvents() tea.Cmd {
 			switch ev.Outlet {
 			case "stream":
 				if delta, ok := ev.Value.StringVal(); ok && delta != "" {
+					if strings.HasPrefix(delta, "[error] ") {
+						delete(m.activeWorkers, ev.NodeID)
+						delete(m.liveStreams, ev.NodeID)
+						errMsg := strings.TrimSpace(strings.TrimPrefix(delta, "[error] "))
+						m.appendActivity("⚠ " + ev.NodeID + ": " + errMsg)
+						m.statusNotice = "LLM error — see stream / --log-file"
+						continue
+					}
 					m.activeWorkers[ev.NodeID] = true
 					cur := m.liveStreams[ev.NodeID] + delta
 					if len(cur) > 600 {
@@ -1430,8 +1438,12 @@ func (m *Model) handleExperienceKey(ev tea.KeyPressMsg) tea.Cmd {
 	case "ctrl+y":
 		m.RedoDoc()
 		return nil
-	case "ctrl+k":
+	case "f3", "alt+k":
 		return m.ToggleCriticGate()
+	case "ctrl+k":
+		if !m.promptSlot.Focused() {
+			return m.ToggleCriticGate()
+		}
 	case "ctrl+e":
 		if _, _, _, err := m.ExportArtifacts(); err != nil {
 			m.statusNotice = "Export: " + err.Error()
@@ -2198,8 +2210,8 @@ func (m *Model) renderHelpModalSlot(r term.CellRect) string {
 		"",
 		k.Render("Stage, Temporal Motion Critic & Patchbay"),
 		d.Render("  F2 / Ctrl+T          Cycle stage: [1:Live] → [2:2x2 Motion] → [3:WGSL] → [4:Split]"),
-		d.Render("  Ctrl+F               Toggle distraction-free Fullscreen shader stage"),
-		d.Render("  Ctrl+K / Ctrl+E      Toggle Temporal Motion Critic Gate │ Export .trip.json/.wgsl/.png"),
+		d.Render("  Ctrl+K / Ctrl+U      Clear prompt input line   │   F3 / Alt+K: Motion Critic Gate"),
+		d.Render("  Ctrl+F / Ctrl+E      Fullscreen shader stage   │   Export .trip.json/.wgsl/.png"),
 		d.Render("  Ctrl+G               Toggle live Nebula Studio Patchbay │ Ctrl+Z/Y: Undo/Redo"),
 	}
 
@@ -2341,6 +2353,9 @@ func initialPromptFromSpec(sp *nodegraph.Spec, promptNodeID string) string {
 	if !ok {
 		return ""
 	}
+	if emit, hasEmit := ns.Params["emit_initial"].(bool); hasEmit && !emit {
+		return ""
+	}
 	s, _ := ns.Params["prompt"].(string)
 	return s
 }
@@ -2357,7 +2372,8 @@ func wrapPlainLines(text string, width int) []string {
 		wrapped := ansi.Wordwrap(line, width, "")
 		for _, wl := range strings.Split(wrapped, "\n") {
 			if ansi.StringWidth(wl) > width {
-				wl = ansi.Truncate(wl, width, "…")
+				out = append(out, strings.Split(ansi.Hardwrap(wl, width, true), "\n")...)
+				continue
 			}
 			out = append(out, wl)
 		}

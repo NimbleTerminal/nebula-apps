@@ -1,0 +1,86 @@
+version: 1
+name: glyphpad-tuiffects
+description: "Live animated terminal cell shader pipeline combining agent-authored Unicode/Braille art with tuiffects (decrypt/scattered/waves/pour) and matrix/neon-pulse post-FX."
+nodes:
+  prompt:
+    type: source/prompt@1
+    params:
+      prompt: "Outrun synthwave sunset horizon with retro sun disc and perspective rays"
+      emit_initial: true
+    ui:
+      x: 60
+      y: 110
+      label: "Prompt Source"
+  coder:
+    type: agent/glyph-coder@1
+    params:
+      provider: mock
+      model: mock-glyph-v1
+      mode: tools
+      width: 64
+      height: 24
+    ui:
+      x: 350
+      y: 110
+      label: "Glyph Coder"
+  doc:
+    type: transform/glyph-doc@1
+    params:
+      starter: synth-citadel
+      width: 64
+      height: 24
+    ui:
+      x: 660
+      y: 110
+      label: "Glyph Validator + Stepper"
+  pulse:
+    type: source/timer@1
+    params:
+      interval: 50ms
+      immediate: true
+    ui:
+      x: 660
+      y: 360
+      label: "20Hz Cell FX Clock"
+  play_gate:
+    type: transform/gate@1
+    params:
+      open: true
+      max_passes: 0
+    ui:
+      x: 920
+      y: 360
+      label: "Play / Pause Valve (Space)"
+  fx:
+    type: transform/glyph-fx@1
+    params:
+      mode: decrypt
+      width: 64
+      height: 24
+    ui:
+      x: 980
+      y: 110
+      label: "Tuiffects + Cell Shaders"
+  viewport:
+    type: surface/image@1
+    params:
+      mode: auto
+    ui:
+      x: 1300
+      y: 110
+      label: "Animated Glyph Viewport"
+edges:
+  - from: prompt.prompt
+    to: coder.prompt
+  - from: coder.glyph
+    to: doc.glyph
+  - from: doc.spec
+    to: coder.spec
+  - from: doc.tty
+    to: fx.tty
+  - from: pulse.tick
+    to: play_gate.in
+  - from: play_gate.event
+    to: fx.trigger
+  - from: fx.frame
+    to: viewport.frame

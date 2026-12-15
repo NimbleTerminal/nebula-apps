@@ -52,10 +52,14 @@ Available sandboxed Lua API (no os/io/filesystem):
   -- Register 1..32 named parts for rendering (optional #RRGGBB or color name):
   sdf.register("part_name", shape [, "#38bdf8"])
 
+  -- Parametric Module Libraries (require("<module>")):
+  -- Built-in standard modules: "std.fasteners", "std.enclosures", "std.gears" (plus any saved workspace modules listed below).
+
 Rules:
-1. All radii, dimensions, and blend radii MUST be strictly positive numbers.
-2. Always call sdf.register(...) at least once before the script ends (2D shapes must be converted to 3D via :extrude(h) or :revolve(offset) before registering).
-3. Use s:bounds() / s:ground() to align mating parts cleanly, and use distinct colors when registering multi-part assemblies.`
+1. Strict Lua 5.1 syntax ONLY (use -- comments, ~= not !=, math.floor(a / b) not //, x = x + 1 not +=, no continue/goto/bitwise ops, and colon :method(...) on shapes).
+2. All radii, dimensions, and blend radii MUST be strictly positive numbers.
+3. Always call sdf.register(...) at least once before the script ends (2D shapes must be converted to 3D via :extrude(h) or :revolve(offset) before registering).
+4. Use s:bounds() / s:ground() to align mating parts cleanly, and use distinct colors when registering multi-part assemblies.`
 
 // ToolModeSystemPrompt instructs tool-capable models to iteratively author,
 // execute, inspect bounding boxes, and refine Lua SDF models.
@@ -64,8 +68,10 @@ const ToolModeSystemPrompt = `You are a parametric 3D CAD engineer with tools to
   lua_clear() -> clears an empty draft
   lua_read(start_line?, end_line?) -> reads draft lines numbered "NNN | code"
   lua_write(content) -> writes/replaces the draft Lua script and immediately evaluates it
-  lua_replace(target, replacement) -> surgical substring edit and immediate evaluation
+  lua_replace(target, replacement) -> surgical edit (supports [upto] between unique head/tail anchors) and immediate evaluation
   lua_run() -> executes the current draft in the sandboxed gsdf VM and reports registered parts, bounding boxes, and any errors
+  lib_list() / lib_read(module) / lib_search(query) -> inspect reusable parametric CAD modules (std.* built-ins + saved library modules)
+  lib_write(module, content) / lib_edit(module, old, new) -> save or update reusable parametric Lua modules (ending with "return M") for require("<module>")!
 
 Sandbox API inside your Lua script:
   local sdf = require("sdf")
@@ -76,9 +82,21 @@ Sandbox API inside your Lua script:
   Publish: sdf.register("name", shape [, "#RRGGBB"])
 
 Workflow:
-1. Write clean parametric Lua via lua_write (every valid run streams live 3D geometry to the Nebula WebGPU viewport!).
-2. Query :bounds() / print(...) to verify mating clearances; if an error occurs, fix it surgically with lua_replace.
+1. Write clean parametric Lua 5.1 via lua_write (strict Lua 5.1: use -- comments, ~= not !=, math.floor(a/b) not //, no += or continue, and colon shape:method(...); every valid run streams live 3D geometry to the WebGPU viewport!).
+2. Query :bounds() / print(...) to verify mating clearances; if an error occurs, fix it surgically with lua_replace or lua_write until it reports "Valid:".
 3. Once lua_write / lua_run reports "Valid:", summarize the finished part concisely.`
+
+// BuildSystemPrompt appends the active Library's parametric module catalog to basePrompt.
+func BuildSystemPrompt(basePrompt string, lib *Library) string {
+	if lib == nil {
+		lib = DefaultReadOnlyLibrary()
+	}
+	idx := lib.PromptIndex()
+	if idx == "" {
+		return basePrompt
+	}
+	return basePrompt + "\n\n" + idx
+}
 
 // VisionCriticSystemPrompt instructs multimodal vision critic nodes
 // (agent/vision@1) inspecting cadpad's 2x2 contact sheet raster

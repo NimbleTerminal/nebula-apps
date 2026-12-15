@@ -63,6 +63,8 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 	capFlags := fs.StringArray("cap", nil, "Grant additional host capability (repeatable; gpu is granted by default unless --no-gpu)")
 	noGPUCap := fs.Bool("no-gpu", false, "Do not grant the gpu capability by default")
 	libFlags := fs.StringArray("lib", nil, "Load workspace subgraph component library directory (repeatable)")
+	cadLibDir := fs.String("cad-lib", "cadlib", "Confined Lua parametric CAD module library directory (os.Root; empty disables disk library)")
+	cadLibReadOnly := fs.Bool("cad-lib-readonly", false, "Mount --cad-lib as read-only (disables lib_write/lib_edit and /lib save)")
 	allowPrivateNet := fs.Bool("allow-private-net", false, "Allow HTTP connections to loopback/private addresses")
 	gpuBackendStr := fs.String("gpu-backend", "auto", "GPU backend: auto (WebGPU with CPU fallback), wgpu, or software")
 
@@ -75,6 +77,7 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 	mcpStdio := fs.Bool("mcp-stdio", false, "Serve Model Context Protocol (MCP) tools for cadpad over stdio and exit")
 
 	demoMode := fs.Bool("demo", false, "Execute one-shot headless verification/render and print telemetry summary")
+	logFile := fs.String("log-file", "", "Append structured LLM/tool/error diagnostics to path (or set $NEBULA_APPS_LOG)")
 	saveLua := fs.String("save-lua", "", "Write validated Lua CAD script to path (with --demo)")
 	saveSTL := fs.String("save-stl", "", "Write binary STL 3D mesh to path (with --demo)")
 	savePNG := fs.String("save-png", "", "Write rendered 3D viewport PNG to path (with --demo)")
@@ -103,6 +106,14 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 	if fs.NArg() > 1 {
 		fmt.Fprintln(stderr, "cadpad: expected at most one optional [spec.yaml] argument")
 		return 2
+	}
+	if strings.TrimSpace(*logFile) != "" {
+		closer, lErr := llm.OpenLogFile(strings.TrimSpace(*logFile))
+		if lErr != nil {
+			fmt.Fprintf(stderr, "cadpad: --log-file: %v\n", lErr)
+			return 1
+		}
+		defer func() { _ = closer.Close() }()
 	}
 
 	gpuBackend, err := nebula.ParseGPUBackendMode(*gpuBackendStr)
@@ -183,15 +194,27 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 		}
 	}
 
+	effectiveCadLib := ""
+	if runtime.GOOS != "js" {
+		if !*demoMode || fs.Changed("cad-lib") {
+			effectiveCadLib = strings.TrimSpace(*cadLibDir)
+		}
+	}
+
 	autoPrivateNet := applyCLIOverrides(spec, cliOverrides{
-		noEngine:    *noEngine,
-		provider:    strings.TrimSpace(*provider),
-		model:       strings.TrimSpace(*model),
-		baseURL:     strings.TrimSpace(*baseURL),
-		apiKey:      strings.TrimSpace(*apiKey),
-		coderMode:   strings.TrimSpace(*coderMode),
-		visionModel: strings.TrimSpace(*visionModel),
-		prompt:      strings.TrimSpace(*promptOverride),
+		interactive:    !*demoMode,
+		noEngine:       *noEngine,
+		provider:       strings.TrimSpace(*provider),
+		model:          strings.TrimSpace(*model),
+		baseURL:        strings.TrimSpace(*baseURL),
+		apiKey:         strings.TrimSpace(*apiKey),
+		coderMode:      strings.TrimSpace(*coderMode),
+		visionModel:    strings.TrimSpace(*visionModel),
+		prompt:         strings.TrimSpace(*promptOverride),
+		cadLibDir:      effectiveCadLib,
+		cadLibChanged:  fs.Changed("cad-lib"),
+		cadLibReadOnly: *cadLibReadOnly,
+		cadROChanged:   fs.Changed("cad-lib-readonly"),
 	}, &grants)
 
 	policy := nebula.Policy{
@@ -210,32 +233,39 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 	}
 
 	return runStudio(ctx, studioRunArgs{
-		spec:          spec,
-		specPath:      savePath,
-		cat:           cat,
-		libDirs:       *libFlags,
-		policy:        policy,
-		fps:           *fps,
-		startStudio:   *startStudio,
-		modeStr:       *modeStr,
-		layoutStr:     *layoutStr,
-		showInspector: *showInspector,
-		mcpListen:     *mcpListen,
-		stdin:         stdin,
-		stdout:        stdout,
-		stderr:        stderr,
+		spec:           spec,
+		specPath:       savePath,
+		cat:            cat,
+		libDirs:        *libFlags,
+		cadLibDir:      effectiveCadLib,
+		cadLibReadOnly: *cadLibReadOnly,
+		policy:         policy,
+		fps:            *fps,
+		startStudio:    *startStudio,
+		modeStr:        *modeStr,
+		layoutStr:      *layoutStr,
+		showInspector:  *showInspector,
+		mcpListen:      *mcpListen,
+		stdin:          stdin,
+		stdout:         stdout,
+		stderr:         stderr,
 	})
 }
 
 type cliOverrides struct {
-	noEngine    bool
-	provider    string
-	model       string
-	baseURL     string
-	apiKey      string
-	coderMode   string
-	visionModel string
-	prompt      string
+	interactive    bool
+	noEngine       bool
+	provider       string
+	model          string
+	baseURL        string
+	apiKey         string
+	coderMode      string
+	visionModel    string
+	prompt         string
+	cadLibDir      string
+	cadLibChanged  bool
+	cadLibReadOnly bool
+	cadROChanged   bool
 }
 
 func applyCLIOverrides(spec *nodegraph.Spec, ov cliOverrides, grants *[]nodegraph.Capability) (allowPrivate bool) {
@@ -251,9 +281,26 @@ func applyCLIOverrides(spec *nodegraph.Spec, ov cliOverrides, grants *[]nodegrap
 		case svgnodes.PromptSourceID:
 			if ov.prompt != "" {
 				ns.Params["prompt"] = ov.prompt
+				ns.Params["emit_initial"] = true
+			} else if ov.interactive {
+				ns.Params["prompt"] = ""
+				ns.Params["emit_initial"] = false
+			}
+
+		case nodes.CADDocID:
+			if ov.cadLibChanged || (ov.cadLibDir != "" && stringParam(ns.Params, "library_dir") == "") {
+				ns.Params["library_dir"] = ov.cadLibDir
 			}
 
 		case nodes.CADCoderID, svgnodes.VisionCriticID:
+			if ns.Type == nodes.CADCoderID {
+				if ov.cadLibChanged || (ov.cadLibDir != "" && stringParam(ns.Params, "library_dir") == "") {
+					ns.Params["library_dir"] = ov.cadLibDir
+				}
+				if ov.cadROChanged || stringParam(ns.Params, "library_dir") != "" {
+					ns.Params["library_writable"] = !ov.cadLibReadOnly && stringParam(ns.Params, "library_dir") != ""
+				}
+			}
 			if ov.noEngine {
 				ns.Params["provider"] = "mock"
 				delete(ns.Params, "base_url")
@@ -547,20 +594,22 @@ func runDemo(
 }
 
 type studioRunArgs struct {
-	spec          *nodegraph.Spec
-	specPath      string
-	cat           *nebula.Catalog
-	libDirs       []string
-	policy        nebula.Policy
-	fps           float64
-	startStudio   bool
-	modeStr       string
-	layoutStr     string
-	showInspector bool
-	mcpListen     string
-	stdin         io.Reader
-	stdout        io.Writer
-	stderr        io.Writer
+	spec           *nodegraph.Spec
+	specPath       string
+	cat            *nebula.Catalog
+	libDirs        []string
+	cadLibDir      string
+	cadLibReadOnly bool
+	policy         nebula.Policy
+	fps            float64
+	startStudio    bool
+	modeStr        string
+	layoutStr      string
+	showInspector  bool
+	mcpListen      string
+	stdin          io.Reader
+	stdout         io.Writer
+	stderr         io.Writer
 }
 
 func runStudio(ctx context.Context, a studioRunArgs) int {
@@ -630,9 +679,25 @@ func runStudio(ctx context.Context, a studioRunArgs) int {
 	}
 	configureStudioStartupUX(st)
 
+	cadLib := caddoc.DefaultReadOnlyLibrary()
+	if strings.TrimSpace(a.cadLibDir) != "" {
+		var lErr error
+		cadLib, lErr = caddoc.NewLibrary(caddoc.LibraryConfig{
+			Root:       strings.TrimSpace(a.cadLibDir),
+			AllowWrite: !a.cadLibReadOnly,
+		})
+		if lErr != nil {
+			_ = st.Shutdown()
+			fmt.Fprintf(a.stderr, "cadpad: --cad-lib: %v\n", lErr)
+			return 1
+		}
+		defer func() { _ = cadLib.Close() }()
+	}
+
 	rootUI, err := app.New(ctx, app.Config{
 		Studio:      st,
 		StartStudio: a.startStudio,
+		Library:     cadLib,
 	})
 	if err != nil {
 		_ = st.Shutdown()

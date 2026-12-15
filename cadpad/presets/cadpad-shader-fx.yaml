@@ -16,7 +16,7 @@ nodes:
     params:
       provider: mock
       model: mock-cad-v1
-      mode: raw
+      mode: auto
     ui:
       x: 360
       y: 120
@@ -27,6 +27,15 @@ nodes:
       x: 660
       y: 120
       label: "Lua SDF Evaluator"
+  repair_gate:
+    type: transform/gate@1
+    params:
+      open: true
+      max_passes: 4
+    ui:
+      x: 660
+      y: 340
+      label: "Auto-Repair Budget (4x)"
   raymarch:
     type: gpu/sdf-raymarch@1
     capabilities:
@@ -71,10 +80,20 @@ nodes:
       y: 120
       label: "Composited Viewport"
 edges:
+  - from: prompt.bang
+    to: repair_gate.reset
+    kind: event
   - from: prompt.prompt
     to: coder.prompt
   - from: coder.lua
     to: doc.lua
+  - from: doc.lua
+    to: coder.lua
+  - from: doc.error
+    to: repair_gate.in
+  - from: repair_gate.string
+    to: coder.repair
+    kind: frame
   - from: doc.scene
     to: raymarch.scene
   - from: raymarch.texture

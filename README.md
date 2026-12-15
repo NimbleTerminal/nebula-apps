@@ -8,6 +8,43 @@ Every app ships with a declarative **`ntlayout` Experience Mode** (like Max/MSP 
 
 ---
 
+## Quickstart (`glyphpad` — Unicode & Braille Art + `tuiffects` Cell Shaders)
+
+```sh
+# 1. Instant offline procedural Unicode/Braille studio in Experience UI
+go run ./cmd/glyphpad --no-engine
+
+# 2. Small local model via Ollama (incremental JSON streaming + deterministic bounds/syntax repair)
+go run ./cmd/glyphpad --preset glyphpad-small --provider ollama --model qwen2.5-coder:3b
+
+# 3. Live tuiffects entrance (decrypt/scattered/waves/pour) + matrix-rain / neon-pulse cell shaders
+go run ./cmd/glyphpad --preset glyphpad-tuiffects --fx decrypt --no-engine
+
+# 4. Live tool-streaming + coordinate-ruled JetBrains Mono bitmap feeding a spatial Vision Critic
+go run ./cmd/glyphpad --preset glyphpad-vision-loop --provider openrouter --model qwen/qwen3-coder --vision-model google/gemini-2.5-flash
+
+# 5. Side-by-side A/B Unicode & Braille model showdown
+go run ./cmd/glyphpad --preset glyphpad-showdown --no-engine
+
+# 6. Headless one-shot render + .glyph.json / .ans / .png export
+go run ./cmd/glyphpad --demo --no-engine --preset glyphpad-vision-loop --save-glyph out.glyph.json --save-ans out.ans --save-png out.png
+```
+
+### `glyphpad` Experience Mode Shortcuts & Slash Commands
+
+| Shortcut / Command | Action |
+| :--- | :--- |
+| `Tab` | Toggle between **Prompt Bar** and **Stroke Stepper / Cell FX Mode** |
+| `b` / `f` (`←` / `→`) · `g` | Step backward/forward stroke-by-stroke (`0` resets to `LIVE`) · Animate stroke construction replay |
+| `x` / `X` · `/fx <mode>` | Cycle terminal cell shaders (`none`, `decrypt`, `scattered`, `waves`, `pour`, `neon-pulse`, `matrix-rain`, `crt-amber`, `glitch`) |
+| `[` / `]` · `/preset <name>` | Cycle or load built-in starters (`solar-orrery`, `cyber-owl`, `synth-citadel`, `circuit-mandala`) |
+| `F2` / `Ctrl+T` | Cycle stage view: **Native Unicode Canvas** → **JetBrains Mono Bitmap + Rulers** → **Ops Debugger** → **Split** |
+| `Ctrl+K` / `Ctrl+U` | Quickly clear the prompt input line |
+| `Ctrl+F` · `F3` (`Alt+K`) · `Ctrl+E` | Fullscreen canvas · Toggle Spatial Vision Critic gate · Export `.glyph.json`, `.ans`, and `.png` |
+| `Ctrl+G` | Live toggle between **Experience Mode** and **Nebula Studio Patchbay** |
+
+---
+
 ## Quickstart (`trippad` — Live WebGPU WGSL Shader + 16-Slider Synth)
 
 ```sh
@@ -40,8 +77,9 @@ go run ./cmd/trippad --demo --no-engine --preset trippad-vision-loop --save-trip
 | `Space` · `/pause` · `/play` | Toggle live animation clock valve (`play_gate`) |
 | `/preset` · `/set` · `/save` · `/load` | Load starters, set slider values (`/set speed 1.5`), or save/load portable `.trip.json` presets |
 | `F2` / `Ctrl+T` | Cycle stage view: **Live** → **2×2 Temporal Motion** → **WGSL Source** → **Split** |
+| `Ctrl+K` / `Ctrl+U` | Quickly clear the prompt input line |
 | `Ctrl+F` | Toggle distraction-free **Fullscreen** shader stage |
-| `Ctrl+K` · `Ctrl+E` | Toggle Temporal Motion Critic gate · Export `<patch>.trip.json`, `<patch>.wgsl`, and `<patch>.png` |
+| `F3` (`Alt+K`) · `Ctrl+E` | Toggle Temporal Motion Critic gate · Export `<patch>.trip.json`, `<patch>.wgsl`, and `<patch>.png` |
 | `Ctrl+G` | Live toggle between **Experience Mode** and **Nebula Studio Patchbay** |
 
 ---
@@ -64,24 +102,29 @@ go run ./cmd/cadpad --preset cadpad-showdown --no-engine
 # 5. Composable Shadertoy-style WGSL post-FX pipeline (gpu/sdf-raymarch@1 -> gpu/shader@1)
 go run ./cmd/cadpad --preset cadpad-shader-fx --no-engine
 
-# 6. Launch directly in Nebula Studio (Studio viewer pane also routes 3D mouse orbit/zoom!)
+# 6. Launch with a custom os.Root-confined Lua parametric CAD library (--cad-lib defaults to ./cadlib)
+go run ./cmd/cadpad --cad-lib ./my-cad-lib --provider openaicompat --base-url http://127.0.0.1:8080/v1 --model qwen3-coder:30b
+
+# 7. Launch directly in Nebula Studio (Studio viewer pane also routes 3D mouse orbit/zoom!)
 go run ./cmd/cadpad --studio --no-engine
 
-# 7. Headless one-shot render + Lua / binary STL / PNG / 4-view contact-sheet export
-go run ./cmd/cadpad --demo --no-engine --preset cadpad-vision-loop --save-lua out.lua --save-stl out.stl --save-png out.png --save-sheet sheet.png
+# 8. Headless one-shot render + Lua / binary STL / PNG / 4-view contact-sheet export + structured diagnostics log
+go run ./cmd/cadpad --demo --no-engine --preset cadpad-vision-loop --save-lua out.lua --save-stl out.stl --save-png out.png --save-sheet sheet.png --log-file cadpad.log
 ```
 
-### `cadpad` Experience Mode Shortcuts
+### `cadpad` Experience Mode Shortcuts & Slash Commands
 
-| Shortcut | Action |
+| Shortcut / Command | Action |
 | :--- | :--- |
 | `Left-Drag` / `Wheel` | Orbit 3D camera / Zoom (1x interactive drag → auto-upgrades to 3x3 SSAA on 150ms settle; also works inside Nebula Studio's viewer!) |
 | `Shift-Drag` / `Right-Drag` | Pan 3D camera target (`Double-Click` or `0` when blurred resets camera) |
 | `Tab` | Cycle projection: **3D Perspective** → **XY Slice** → **XZ Slice** → **YZ Slice** |
 | `[` / `]` | Cycle **Full Assembly** vs individual `cad.part(...)` sub-parts (when prompt blurred with `Esc`) |
 | `F2` / `Ctrl+T` | Cycle stage view: **3D** → **4-View Sheet** → **Lua Source** → **Split** (`1`–`4` when blurred) |
+| `/lib [list\|search\|show\|save]` | Inspect or save reusable parametric `.lua` modules (`std.fasteners`, `std.enclosures`, `std.gears` + user modules in `--cad-lib`) |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo validated Lua SDF revisions |
-| `Ctrl+K` | Toggle human-in-the-loop 4-View Contact-Sheet Vision Critic gate (`cadpad-vision-loop`) |
+| `Ctrl+K` / `Ctrl+U` | Quickly clear the prompt input line |
+| `F3` / `Alt+K` | Toggle human-in-the-loop 4-View Contact-Sheet Vision Critic gate (`cadpad-vision-loop`) |
 | `Ctrl+E` | Export `<patch>.lua`, binary `<patch>.stl` 3D mesh, and `<patch>.png` to disk |
 | `Ctrl+G` | Live toggle between **Experience Mode** and **Nebula Studio Patchbay** |
 | `F1` / `?` | Toggle quick-help modal overlay |
@@ -116,15 +159,20 @@ go run ./cmd/svgpad --demo --no-engine --preset svgpad-small --save-svg out.svg 
 
 | Package | Description |
 | :--- | :--- |
+| [`cmd/glyphpad`](./cmd/glyphpad) | Interactive Unicode & Braille glyph studio launcher (Experience Mode + `--studio` patchbay), `--load-glyph`, `--fx`, `--mcp-listen` / `--mcp-stdio`, and `--demo` headless `.glyph.json`/ANSI/PNG verifier. |
+| [`glyphpad/app`](./glyphpad/app) | Declarative `ntlayout` Experience shell (`experience.ntlayout.json`), native 24-bit Unicode cell stage, stroke-by-stroke debugger (`b`/`f`/`g`), live cell FX switcher, coordinate cell cursor, and `Ctrl+G` Studio switching. |
+| [`glyphpad/nodes`](./glyphpad/nodes) | Nebula glyph nodes: `agent/glyph-coder@1`, `transform/glyph-doc@1` (validator + zero-LLM step scrubber), `transform/glyph-fx@1` (`tuiffects` + CRT/matrix cell shaders), and `transform/glyph-raster@1` (coordinate-ruled JetBrains Mono rasterizer). |
+| [`glyphpad/glyphdoc`](./glyphpad/glyphdoc) | Line-oriented glyph DSL (`color`, `bg`, `poke`, `htext`, `vtext`, `ltext`, `ctext`, `line`, `bline`, `box`, `rect`, `fill`, `circle`, `bcircle`, `disc`), incremental JSON stream parser, `JetBrains Mono` RGBA8 rasterizer, and `glyph_*` Fantasy tools. |
+| [`glyphpad/presets`](./glyphpad/presets) | Embedded Nebula YAML patches: `glyphpad-small.yaml`, `glyphpad-vision-loop.yaml`, `glyphpad-tuiffects.yaml`, and `glyphpad-showdown.yaml`. |
 | [`cmd/trippad`](./cmd/trippad) | Interactive WGSL shader synthesizer launcher (Experience Mode + `--studio` patchbay), `--load-trip`, `--gallery-dir`, `--mcp-listen` / `--mcp-stdio`, and `--demo` headless `.trip.json`/WGSL/PNG/Motion-Sheet verifier. |
 | [`trippad/app`](./trippad/app) | Declarative `ntlayout` Experience shell (`experience.ntlayout.json`), live 16-slider panel, mouse `uni.mouse` / 3D diorama camera routing, `Live` / `Motion` / `WGSL` / `Split` views, `Ctrl+F` fullscreen, slash commands, and `Ctrl+G` Studio switching. |
 | [`trippad/nodes`](./trippad/nodes) | Nebula shader nodes: `agent/trip-coder@1`, `transform/trip-doc@1` (stateful `naga`-validated WGSL + zero-recompile uniform streaming), and `transform/trip-sheet@1` (2×2 `T=0.0s..2.6s` temporal motion contact sheet + `% motion` delta). |
 | [`trippad/tripdoc`](./trippad/tripdoc) | `.trip.json` preset compatibility (`{name, shader, params, values}`), `// @param` WGSL directive parser, pure-Go `gogpu/naga` line-mapped diagnostics, content-addressed `GalleryStore`, built-in starters, and `trip_*` Fantasy tools. |
 | [`trippad/presets`](./trippad/presets) | Embedded Nebula YAML patches: `trippad-small.yaml`, `trippad-vision-loop.yaml`, `trippad-multipass.yaml`, and `trippad-3d-stage.yaml`. |
-| [`cmd/cadpad`](./cmd/cadpad) | Interactive 3D CAD launcher (Experience Mode + `--studio` patchbay), `--mcp-listen` live co-editing bridge, `--mcp-stdio` server, and `--demo` headless Lua/STL/PNG/Sheet verifier. |
-| [`cadpad/app`](./cadpad/app) | Declarative `ntlayout` Experience shell (`experience.ntlayout.json`), interactive 3D WebGPU stage (`3D` / `Sheet` / `Lua` / `Split`), mouse orbit/pan/zoom routing + 150ms SSAA settle, orthographic slice/part inspection, and `Ctrl+G` Studio switching. |
+| [`cmd/cadpad`](./cmd/cadpad) | Interactive 3D CAD launcher (Experience Mode + `--studio` patchbay), `--cad-lib` confined Lua parametric module library, `--mcp-listen` / `--mcp-stdio`, and `--demo` headless Lua/STL/PNG/Sheet verifier. |
+| [`cadpad/app`](./cadpad/app) | Declarative `ntlayout` Experience shell (`experience.ntlayout.json`), interactive 3D WebGPU stage (`3D` / `Sheet` / `Lua` / `Split`), `/lib` parametric module manager, mouse orbit/pan/zoom routing + 150ms SSAA settle, orthographic slice/part inspection, and `Ctrl+G` Studio switching. |
 | [`cadpad/nodes`](./cadpad/nodes) | Nebula CAD nodes: `agent/cad-coder@1`, `transform/cad-doc@1` (emitting `scene<sdf>`), `gpu/sdf-raymarch@1` (emitting `texture<rgba8>` + `frame<rgba8>` for chaining into `gpu/shader@1`), and `transform/cad-sheet@1` (2×2 labeled `3D ISO + XY + XZ + YZ` contact-sheet rasterizer). |
-| [`cadpad/caddoc`](./cadpad/caddoc) | Thread-safe Lua SDF buffer with undo/redo, sandboxed `gopher-lua` + full `gsdf` (`Builder`, `ms2.PolygonBuilder` sketches, `forge/threads` ISO/UTS/Acme/NPT fasteners, `forge/textsdf` ISO-3098 lettering), multi-part GLSL→WGSL transpiler (`naga`-validated), WebGPU 3D sphere-tracing & 2D slice shaders, CPU mesh fallback, binary STL export, and `lua_*` Fantasy tools. |
+| [`cadpad/caddoc`](./cadpad/caddoc) | Thread-safe Lua SDF buffer with undo/redo, `*os.Root`-confined parametric module `Library` (`std.fasteners`, `std.enclosures`, `std.gears` + user `require(...)` modules), sandboxed `gopher-lua` + full `gsdf` (`Builder`, `ms2.PolygonBuilder` sketches, `forge/threads`, `forge/textsdf`), multi-part GLSL→WGSL transpiler (`naga`-validated), WebGPU sphere-tracing & slice shaders, binary STL export, and `lua_*` / `lib_*` (`[upto]`-anchored) Fantasy tools. |
 | [`cadpad/presets`](./cadpad/presets) | Embedded Nebula YAML patches: `cadpad-small.yaml`, `cadpad-vision-loop.yaml` (with 2×2 `cad-sheet` → `gate` → `vision` critic), `cadpad-showdown.yaml` (dual-model 3D A/B), and `cadpad-shader-fx.yaml` (`gpu/sdf-raymarch@1` → `gpu/shader@1` blueprint post-FX). |
 | [`cmd/svgpad`](./cmd/svgpad) | Interactive `svgpad` launcher (Experience Mode + `--studio` patchbay), `--mcp-listen` live co-editing bridge, `--mcp-stdio` server, and `--demo` headless verifier. |
 | [`svgpad/app`](./svgpad/app) | Declarative `ntlayout` Experience shell (`experience.ntlayout.json`), responsive Kitty/half-block SVG stage (`Image` / `SVG` / `Split`), live agent/graph activity stream, prompt bar, `?` help modal, and `Ctrl+G` Studio patchbay switching. |

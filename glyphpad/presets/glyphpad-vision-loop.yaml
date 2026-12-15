@@ -1,0 +1,95 @@
+version: 1
+name: glyphpad-vision-loop
+description: "Live glyph_* tool streaming with a coordinate-ruled JetBrains Mono rasterizer feeding a human-gated multimodal spatial alignment critic."
+nodes:
+  prompt:
+    type: source/prompt@1
+    params:
+      prompt: "Cyberpunk neon owl sentinel perched on an illuminated data bus"
+      emit_initial: true
+    ui:
+      x: 60
+      y: 110
+      label: "Prompt Source"
+  coder:
+    type: agent/glyph-coder@1
+    params:
+      provider: mock
+      model: mock-glyph-v1
+      mode: tools
+      width: 64
+      height: 24
+    ui:
+      x: 360
+      y: 110
+      label: "Glyph Coder (Live Tools)"
+  doc:
+    type: transform/glyph-doc@1
+    params:
+      starter: cyber-owl
+      width: 64
+      height: 24
+    ui:
+      x: 680
+      y: 110
+      label: "Glyph Validator + Stepper"
+  raster:
+    type: transform/glyph-raster@1
+    params:
+      width: 64
+      height: 24
+      rulers: true
+    ui:
+      x: 1000
+      y: 110
+      label: "Coordinate-Ruled Rasterizer"
+  viewport:
+    type: surface/image@1
+    params:
+      mode: auto
+    ui:
+      x: 1320
+      y: 110
+      label: "Glyph Viewport"
+  critic_gate:
+    type: transform/gate@1
+    params:
+      open: false
+      max_passes: 2
+    ui:
+      x: 980
+      y: 340
+      label: "Spatial Critic Gate (Ctrl+K)"
+  vision:
+    type: agent/vision@1
+    params:
+      provider: mock
+      model: mock-glyph-v1
+      rubric: "Inspect the rendered Unicode/Braille glyph canvas and its X/Y coordinate rulers. Verify symmetry, clean box/label alignment, color contrast, and fidelity to the prompt, citing exact (X,Y) coordinates for any misaligned elements."
+    ui:
+      x: 660
+      y: 340
+      label: "Spatial Glyph Critic"
+edges:
+  - from: prompt.prompt
+    to: coder.prompt
+  - from: prompt.prompt
+    to: vision.prompt
+  - from: prompt.bang
+    to: critic_gate.reset
+    kind: event
+  - from: coder.glyph
+    to: doc.glyph
+  - from: doc.spec
+    to: coder.spec
+  - from: doc.tty
+    to: raster.tty
+  - from: raster.frame
+    to: viewport.frame
+  - from: raster.frame
+    to: critic_gate.in
+  - from: critic_gate.frame
+    to: vision.frame
+  - from: vision.critique
+    to: coder.critique
+    kind: frame

@@ -28,6 +28,15 @@ nodes:
       x: 680
       y: 110
       label: "Lua SDF Evaluator + Undo"
+  repair_gate:
+    type: transform/gate@1
+    params:
+      open: true
+      max_passes: 4
+    ui:
+      x: 680
+      y: 230
+      label: "Auto-Repair Budget (4x)"
   raymarch:
     type: gpu/sdf-raymarch@1
     capabilities:
@@ -89,10 +98,18 @@ edges:
   - from: prompt.bang
     to: critic_gate.reset
     kind: event
+  - from: prompt.bang
+    to: repair_gate.reset
+    kind: event
   - from: coder.lua
     to: doc.lua
   - from: doc.lua
     to: coder.lua
+  - from: doc.error
+    to: repair_gate.in
+  - from: repair_gate.string
+    to: coder.repair
+    kind: frame
   - from: doc.scene
     to: raymarch.scene
   - from: raymarch.texture

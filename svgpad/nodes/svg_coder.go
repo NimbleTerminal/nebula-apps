@@ -510,6 +510,9 @@ func resolveFinalCandidate(useTools bool, draft *svgdoc.Draft, assistantText str
 	if extracted, ok := svgdoc.ExtractSVG(assistantText, true); ok {
 		return extracted
 	}
+	if useTools {
+		return ""
+	}
 	return strings.TrimSpace(assistantText)
 }
 

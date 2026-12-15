@@ -1,0 +1,108 @@
+version: 1
+name: glyphpad-showdown
+description: "Side-by-side dual-model Unicode & Braille glyph art showdown fanning one prompt across two independent coder + validator lanes."
+nodes:
+  prompt:
+    type: source/prompt@1
+    params:
+      prompt: "Symmetrical cybernetic owl guardian with glowing eyes"
+      emit_initial: true
+    ui:
+      x: 60
+      y: 200
+      label: "Shared Prompt"
+  coder_a:
+    type: agent/glyph-coder@1
+    params:
+      provider: mock
+      model: mock-glyph-owl-a
+      mode: raw
+      width: 48
+      height: 22
+    ui:
+      x: 360
+      y: 80
+      label: "Model A (Raw JSON)"
+  doc_a:
+    type: transform/glyph-doc@1
+    params:
+      starter: cyber-owl
+      width: 48
+      height: 22
+    ui:
+      x: 680
+      y: 80
+      label: "Canvas A"
+  raster_a:
+    type: transform/glyph-raster@1
+    params:
+      width: 48
+      height: 22
+    ui:
+      x: 980
+      y: 80
+      label: "Raster A"
+  view_a:
+    type: surface/image@1
+    params:
+      mode: auto
+    ui:
+      x: 1260
+      y: 80
+      label: "Viewport A"
+  coder_b:
+    type: agent/glyph-coder@1
+    params:
+      provider: mock
+      model: mock-glyph-horizon-b
+      mode: tools
+      width: 48
+      height: 22
+    ui:
+      x: 360
+      y: 320
+      label: "Model B (Live Tools)"
+  doc_b:
+    type: transform/glyph-doc@1
+    params:
+      starter: synth-citadel
+      width: 48
+      height: 22
+    ui:
+      x: 680
+      y: 320
+      label: "Canvas B"
+  raster_b:
+    type: transform/glyph-raster@1
+    params:
+      width: 48
+      height: 22
+    ui:
+      x: 980
+      y: 320
+      label: "Raster B"
+  view_b:
+    type: surface/image@1
+    params:
+      mode: auto
+    ui:
+      x: 1260
+      y: 320
+      label: "Viewport B"
+edges:
+  - from: prompt.prompt
+    to: coder_a.prompt
+  - from: coder_a.glyph
+    to: doc_a.glyph
+  - from: doc_a.tty
+    to: raster_a.tty
+  - from: raster_a.frame
+    to: view_a.frame
+  - from: prompt.prompt
+    to: coder_b.prompt
+  - from: coder_b.glyph
+    to: doc_b.glyph
+  - from: doc_b.tty
+    to: raster_b.tty
+  - from: raster_b.frame
+    to: view_b.frame

@@ -352,10 +352,19 @@ func (m *promptSlotModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.runes = append(m.runes[:m.cursor], m.runes[m.cursor+1:]...)
 			}
 		case "ctrl+u":
-			m.runes = append([]rune(nil), m.runes[m.cursor:]...)
-			m.cursor = 0
+			if m.cursor > 0 {
+				m.runes = append([]rune(nil), m.runes[m.cursor:]...)
+				m.cursor = 0
+			} else {
+				m.runes = nil
+			}
 		case "ctrl+k":
-			m.runes = m.runes[:m.cursor]
+			if m.cursor < len(m.runes) {
+				m.runes = m.runes[:m.cursor]
+			} else {
+				m.runes = nil
+				m.cursor = 0
+			}
 		case "ctrl+w", "alt+backspace":
 			m.deleteWordBackward()
 		case "space", " ":

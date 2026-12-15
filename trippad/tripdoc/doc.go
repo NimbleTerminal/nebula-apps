@@ -63,7 +63,9 @@ func EncodeUniformsJSON(vals [MaxParams]float32, mouse [4]float32, timeOvr *floa
 	return json.Marshal(payload)
 }
 
-var nagaLineColRE = regexp.MustCompile(`(?:line\s+(\d+)(?:,\s*column\s+(\d+))?|(?:^|\s)(\d+):(\d+):)`)
+// nagaLineColRE matches naga's older "line N, column M" / "N:M:" text and the
+// "(line:col):" locations nebula.ValidateWGSL emits from wgsl.ParseError.
+var nagaLineColRE = regexp.MustCompile(`(?:line\s+(\d+)(?:,\s*column\s+(\d+))?|(?:^|\s)\(?(\d+):(\d+)\)?:)`)
 
 // CompilePreset validates p, generates parameter accessor functions `p_<name>()`,
 // wraps the centered-UV `ShadeBody` for Nebula's `gpu/shader@1`, and runs pure-Go

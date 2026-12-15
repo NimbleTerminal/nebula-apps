@@ -863,8 +863,12 @@ func (m *Model) handleExperienceKey(ev tea.KeyPressMsg) tea.Cmd {
 	case "ctrl+y":
 		m.RedoDoc()
 		return nil
-	case "ctrl+k":
+	case "f3", "alt+k":
 		return m.ToggleCriticGate()
+	case "ctrl+k":
+		if !m.promptSlot.Focused() {
+			return m.ToggleCriticGate()
+		}
 	case "ctrl+e":
 		if _, _, err := m.ExportArtifacts(); err != nil {
 			m.statusNotice = "Export: " + err.Error()
@@ -1382,6 +1386,9 @@ func initialPromptFromSpec(sp *nodegraph.Spec, promptNodeID string) string {
 	if !ok {
 		return ""
 	}
+	if emit, hasEmit := ns.Params["emit_initial"].(bool); hasEmit && !emit {
+		return ""
+	}
 	s, _ := ns.Params["prompt"].(string)
 	return s
 }
@@ -1398,7 +1405,8 @@ func wrapPlainLines(text string, width int) []string {
 		wrapped := ansi.Wordwrap(line, width, "")
 		for _, wl := range strings.Split(wrapped, "\n") {
 			if ansi.StringWidth(wl) > width {
-				wl = ansi.Truncate(wl, width, "…")
+				out = append(out, strings.Split(ansi.Hardwrap(wl, width, true), "\n")...)
+				continue
 			}
 			out = append(out, wl)
 		}

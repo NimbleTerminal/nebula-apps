@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"image/color"
 	"math"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -226,8 +228,7 @@ func trianglesToNT3DGeometry(tris []ms3.Triangle, tint color.NRGBA) nt3d.Geometr
 		Vertices: verts,
 		Indices:  indices,
 		Material: &nt3d.Material{
-			Specular:  0.42,
-			Shininess: 44,
+			Phong: nt3d.PhongStyle{Specular: 0.42, Shininess: 44},
 		},
 	}
 	g.Bounds = nt3d.GeometryBounds(g)
@@ -263,11 +264,23 @@ func MeshSDF(s3 SDF3, cubeResolution float32) ([]ms3.Triangle, error) {
 	return tris, nil
 }
 
+// EvalOptions configures sandboxed Lua evaluation (such as an attached
+// *os.Root-confined parametric module Library for `require(...)`).
+type EvalOptions struct {
+	Library *Library
+}
+
 // EvaluateLua executes script inside cadpad's capability-free Lua sandbox
-// (5s timeout, isolated per-VM gsdf.Builder, no OS/IO/filesystem access,
-// bounded print capture) and validates that at least one finite, error-free
-// SDF3 part was registered via sdf.register.
+// (5s timeout, isolated per-VM gsdf.Builder, built-in `std.*` modules, no
+// OS/IO/filesystem access, bounded print capture) and validates that at least
+// one finite, error-free SDF3 part was registered via sdf.register.
 func EvaluateLua(ctx context.Context, script string) (*Document, error) {
+	return EvaluateLuaWithOptions(ctx, script, EvalOptions{Library: DefaultReadOnlyLibrary()})
+}
+
+// EvaluateLuaWithOptions executes script with explicit EvalOptions (allowing
+// `require("<module>")` against a configured parametric Library).
+func EvaluateLuaWithOptions(ctx context.Context, script string, opts EvalOptions) (*Document, error) {
 	trimmed := strings.TrimSpace(script)
 	if trimmed == "" {
 		return nil, fmt.Errorf("caddoc: empty Lua script")
@@ -277,6 +290,10 @@ func EvaluateLua(ctx context.Context, script string) (*Document, error) {
 	}
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	lib := opts.Library
+	if lib == nil {
+		lib = DefaultReadOnlyLibrary()
 	}
 
 	L := lua.NewState(lua.Options{
@@ -342,15 +359,7 @@ func EvaluateLua(ctx context.Context, script string) (*Document, error) {
 		}
 		return nil
 	})
-	L.SetGlobal("require", L.NewFunction(func(L *lua.LState) int {
-		modName := L.CheckString(1)
-		if modName != "sdf" {
-			L.RaiseError("module %q is not available in the cadpad sandbox (only require(\"sdf\") is allowed)", modName)
-			return 0
-		}
-		L.Push(L.GetGlobal("sdf"))
-		return 1
-	}))
+	installSandboxedRequire(L, lib, nil)
 
 	execCtx, cancel := context.WithTimeout(ctx, DefaultLuaTimeout)
 	defer cancel()
@@ -363,10 +372,11 @@ func EvaluateLua(ctx context.Context, script string) (*Document, error) {
 		consoleOut += "\n[Lua output truncated]"
 	}
 	if err != nil {
+		formatted := formatLuaEvalError(script, err)
 		if consoleOut != "" {
-			return nil, fmt.Errorf("Lua runtime error: %w\nConsole:\n%s", err, strings.TrimSpace(consoleOut))
+			return nil, fmt.Errorf("%s\nConsole:\n%s", formatted, strings.TrimSpace(consoleOut))
 		}
-		return nil, fmt.Errorf("Lua runtime error: %w", err)
+		return nil, fmt.Errorf("%s", formatted)
 	}
 	if sdfErr := bld.Raw().Err(); sdfErr != nil {
 		bld.Raw().ClearErrors()
@@ -478,11 +488,166 @@ func openSafeLuaLibs(L *lua.LState) {
 		L.Push(L.NewFunction(open))
 		L.Call(0, 0)
 	}
+	// Lua 5.3+ compatibility: allow math.atan(y, x) with 2 arguments in addition to 1-arg math.atan(x).
+	if mathTbl, ok := L.GetGlobal("math").(*lua.LTable); ok {
+		mathTbl.RawSetString("atan", L.NewFunction(func(L *lua.LState) int {
+			y := float64(L.CheckNumber(1))
+			if L.GetTop() >= 2 && L.Get(2) != lua.LNil {
+				x := float64(L.CheckNumber(2))
+				L.Push(lua.LNumber(math.Atan2(y, x)))
+				return 1
+			}
+			L.Push(lua.LNumber(math.Atan(y)))
+			return 1
+		}))
+	}
 	for _, forbidden := range []string{
 		"collectgarbage", "dofile", "loadfile", "module", "print", "_printregs",
 	} {
 		L.SetGlobal(forbidden, lua.LNil)
 	}
+}
+
+var luaErrorLineRE = regexp.MustCompile(`<[^>]+>(?::|\s+line:)(\d+)`)
+
+func installSandboxedRequire(L *lua.LState, lib *Library, overrides map[string]string) {
+	loaded := make(map[string]lua.LValue)
+	inProgress := make(map[string]bool)
+	var stack []string
+
+	L.SetGlobal("require", L.NewFunction(func(L *lua.LState) int {
+		rawMod := L.CheckString(1)
+		if rawMod == "sdf" {
+			L.Push(L.GetGlobal("sdf"))
+			return 1
+		}
+		modName, _, nErr := NormalizeModuleName(rawMod)
+		if nErr != nil {
+			L.RaiseError("require(%q): %v", rawMod, nErr)
+			return 0
+		}
+		if cached, ok := loaded[modName]; ok {
+			L.Push(cached)
+			return 1
+		}
+		if inProgress[modName] {
+			chain := append(append([]string(nil), stack...), modName)
+			L.RaiseError("circular require detected: %s", strings.Join(chain, " -> "))
+			return 0
+		}
+
+		var (
+			modSrc string
+			found  bool
+		)
+		if overrides != nil {
+			modSrc, found = overrides[modName]
+		}
+		if !found && lib != nil {
+			var rErr error
+			_, modSrc, found, rErr = lib.ResolveSource(modName)
+			if rErr != nil {
+				L.RaiseError("require(%q): %v", modName, rErr)
+				return 0
+			}
+		}
+		if !found {
+			L.RaiseError("module %q is not available in cadpad sandbox or parametric library (built-ins: \"sdf\", \"std.fasteners\", \"std.enclosures\", \"std.gears\")", rawMod)
+			return 0
+		}
+
+		inProgress[modName] = true
+		stack = append(stack, modName)
+		defer func() {
+			delete(inProgress, modName)
+			if len(stack) > 0 {
+				stack = stack[:len(stack)-1]
+			}
+		}()
+
+		fn, loadErr := L.Load(strings.NewReader(modSrc), "<"+modName+">")
+		if loadErr != nil {
+			L.RaiseError("%s", formatNamedLuaError(modName, modSrc, loadErr))
+			return 0
+		}
+		L.Push(fn)
+		if callErr := L.PCall(0, 1, nil); callErr != nil {
+			L.RaiseError("%s", formatNamedLuaError(modName, modSrc, callErr))
+			return 0
+		}
+		ret := L.Get(-1)
+		L.Pop(1)
+		if ret == lua.LNil {
+			ret = lua.LTrue
+		}
+		loaded[modName] = ret
+		L.Push(ret)
+		return 1
+	}))
+}
+
+func formatLuaEvalError(script string, err error) string {
+	return formatNamedLuaError("string", script, err)
+}
+
+func formatNamedLuaError(chunkName, script string, err error) string {
+	rawMsg := strings.TrimSpace(err.Error())
+	lines := strings.Split(strings.ReplaceAll(script, "\r\n", "\n"), "\n")
+
+	var b strings.Builder
+	b.WriteString("Lua 5.1 error: ")
+	b.WriteString(rawMsg)
+
+	var errLine int
+	chunkRE := regexp.MustCompile(`<` + regexp.QuoteMeta(chunkName) + `>(?::|\s+line:)(\d+)`)
+	if m := chunkRE.FindStringSubmatch(rawMsg); len(m) == 2 {
+		errLine, _ = strconv.Atoi(m[1])
+	}
+	if errLine >= 1 && errLine <= len(lines) {
+		b.WriteString("\nSource context:\n")
+		lo := max(1, errLine-2)
+		hi := min(len(lines), errLine+2)
+		for ln := lo; ln <= hi; ln++ {
+			prefix := "   "
+			if ln == errLine {
+				prefix = ">> "
+			}
+			fmt.Fprintf(&b, "%s%3d | %s\n", prefix, ln, lines[ln-1])
+		}
+	} else {
+		b.WriteByte('\n')
+	}
+
+	var hints []string
+	checkArea := script
+	if errLine >= 1 && errLine <= len(lines) {
+		lo := max(0, errLine-3)
+		hi := min(len(lines), errLine+2)
+		checkArea = strings.Join(lines[lo:hi], "\n")
+	}
+	if strings.Contains(checkArea, "//") {
+		hints = append(hints, "This sandbox runs Lua 5.1 (gopher-lua): `//` is INVALID for both comments and integer division — use `--` for comments and `math.floor(a / b)` for floor division.")
+	}
+	if strings.Contains(checkArea, "!=") {
+		hints = append(hints, "Use `~=` instead of `!=` for inequality in Lua.")
+	}
+	if strings.Contains(checkArea, "+=") || strings.Contains(checkArea, "-=") || strings.Contains(checkArea, "*=") || strings.Contains(checkArea, "/=") {
+		hints = append(hints, "Lua does not support `+=` / `-=` / `*=` compound assignment; write `x = x + ...`.")
+	}
+	if strings.Contains(checkArea, "continue") || strings.Contains(checkArea, "goto ") || strings.Contains(checkArea, "::") {
+		hints = append(hints, "Lua 5.1 has no `continue` or `goto` statement; wrap the loop body in an `if ... then ... end` guard.")
+	}
+	if strings.Contains(checkArea, "<<") || strings.Contains(checkArea, ">>") || strings.Contains(checkArea, " & ") || strings.Contains(checkArea, " | ") {
+		hints = append(hints, "Lua 5.1 has no bitwise operators (`<<`, `>>`, `&`, `|`).")
+	}
+	if strings.Contains(rawMsg, "expected sdf3") || strings.Contains(rawMsg, "expected sdf2") || strings.Contains(rawMsg, "attempt to index a non-table") {
+		hints = append(hints, "Call SDF shape methods with colon syntax `shape:translate(...)` / `shape:union(...)` (not dot `shape.translate(...)`), and extrude 2D profiles (`:extrude(h)`) before 3D booleans or `sdf.register`.")
+	}
+	if len(hints) > 0 {
+		b.WriteString("Hint: ")
+		b.WriteString(strings.Join(hints, " "))
+	}
+	return strings.TrimRight(b.String(), "\n")
 }
 
 func installSDFModule(
@@ -546,6 +711,14 @@ func installSDFModule(
 			return must3D(L, s, err)
 		},
 		"diff": func(L *lua.LState) int {
+			s, err := bld.Diff3D(checkLuaSDF3(L, 1), checkLuaSDF3(L, 2))
+			return must3D(L, s, err)
+		},
+		"difference": func(L *lua.LState) int {
+			s, err := bld.Diff3D(checkLuaSDF3(L, 1), checkLuaSDF3(L, 2))
+			return must3D(L, s, err)
+		},
+		"sub": func(L *lua.LState) int {
 			s, err := bld.Diff3D(checkLuaSDF3(L, 1), checkLuaSDF3(L, 2))
 			return must3D(L, s, err)
 		},
@@ -708,6 +881,10 @@ func installSDFModule(
 			return must2D(L, s, err)
 		},
 		"diff": func(L *lua.LState) int {
+			s, err := bld.Diff2D(checkLuaSDF2(L, 1), checkLuaSDF2(L, 2))
+			return must2D(L, s, err)
+		},
+		"difference": func(L *lua.LState) int {
 			s, err := bld.Diff2D(checkLuaSDF2(L, 1), checkLuaSDF2(L, 2))
 			return must2D(L, s, err)
 		},
@@ -919,6 +1096,15 @@ func installSDFModule(
 			return must3D(L, s, err)
 		},
 		"box": func(L *lua.LState) int {
+			s, err := bld.Box(
+				float32(L.CheckNumber(1)),
+				float32(L.CheckNumber(2)),
+				float32(L.CheckNumber(3)),
+				float32(L.OptNumber(4, 0)),
+			)
+			return must3D(L, s, err)
+		},
+		"rounded_box": func(L *lua.LState) int {
 			s, err := bld.Box(
 				float32(L.CheckNumber(1)),
 				float32(L.CheckNumber(2)),

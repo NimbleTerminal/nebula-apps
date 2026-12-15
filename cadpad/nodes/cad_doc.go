@@ -2,11 +2,13 @@ package nodes
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 
 	"nimbleterminal.dev/nebula"
 	"nimbleterminal.dev/nebula-apps/cadpad/caddoc"
+	"nimbleterminal.dev/nebula-apps/llm"
 	nodegraph "nimbleterminal.dev/ntnodegraph"
 )
 
@@ -43,6 +45,12 @@ func CADDocDescriptor() nebula.NodeDescriptor {
 					Max:         nodegraph.FloatBound(512),
 					Description: "Maximum validated CAD snapshots retained in the undo stack.",
 				},
+				{
+					Name:        "library_dir",
+					Type:        nodegraph.ParamString,
+					Default:     "",
+					Description: "Optional *os.Root-confined parametric `.lua` module directory mounted for require(...).",
+				},
 			},
 			Backends: []string{nebula.BackendName},
 		},
@@ -68,6 +76,7 @@ type cadDocMetaPayload struct {
 
 type cadDocNode struct {
 	maxHistory int
+	lib        *caddoc.Library
 
 	mu       sync.Mutex
 	revision uint64
@@ -77,8 +86,23 @@ type cadDocNode struct {
 }
 
 func newCADDocNode(init nebula.NodeInit) (nebula.Node, error) {
+	libDir := strings.TrimSpace(init.Params.String("library_dir", ""))
+	var lib *caddoc.Library
+	if libDir != "" {
+		var err error
+		lib, err = caddoc.NewLibrary(caddoc.LibraryConfig{
+			Root:       libDir,
+			AllowWrite: false,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", nodegraph.ErrInvalidParam, err)
+		}
+	} else {
+		lib = caddoc.DefaultReadOnlyLibrary()
+	}
 	return &cadDocNode{
 		maxHistory: max(1, int(init.Params.Int("max_history", 64))),
+		lib:        lib,
 	}, nil
 }
 
@@ -145,8 +169,9 @@ func (n *cadDocNode) OnInput(ctx context.Context, inlet string, val nebula.Value
 		if err != nil {
 			script = raw
 		}
-		doc, evalErr := caddoc.EvaluateLua(ctx, script)
+		doc, evalErr := caddoc.EvaluateLuaWithOptions(ctx, script, caddoc.EvalOptions{Library: n.lib})
 		if evalErr != nil {
+			llm.Logf("[cad-doc.error] %s", evalErr.Error())
 			n.mu.Lock()
 			rev := n.revision
 			uDepth, rDepth := len(n.undoStk), len(n.redoStk)
@@ -179,6 +204,7 @@ func (n *cadDocNode) OnInput(ctx context.Context, inlet string, val nebula.Value
 		rev := n.revision
 		uDepth, rDepth := len(n.undoStk), len(n.redoStk)
 		n.mu.Unlock()
+		llm.Logf("[cad-doc.ok] rev=%d parts=%d size=%v", rev, doc.Metadata.PartCount, doc.Metadata.BoundsSz)
 
 		return emitValidatedCADDoc(ctx, out, doc, rev, uDepth, rDepth)
 	}
@@ -237,4 +263,9 @@ func emitCADMeta(ctx context.Context, out nebula.Emitter, payload cadDocMetaPayl
 	return out.Emit(ctx, "meta", jv)
 }
 
-func (n *cadDocNode) Close() error { return nil }
+func (n *cadDocNode) Close() error {
+	if n.lib != nil && n.lib != caddoc.DefaultReadOnlyLibrary() {
+		return n.lib.Close()
+	}
+	return nil
+}

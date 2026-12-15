@@ -79,6 +79,7 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 	mcpStdio := fs.Bool("mcp-stdio", false, "Serve Model Context Protocol (MCP) tools for trippad over stdio and exit")
 
 	demoMode := fs.Bool("demo", false, "Execute one-shot headless verification/render and print telemetry summary")
+	logFile := fs.String("log-file", "", "Append structured LLM/tool/error diagnostics to path (or set $NEBULA_APPS_LOG)")
 	saveTrip := fs.String("save-trip", "", "Write validated .trip.json shader preset to path (with --demo)")
 	saveWGSL := fs.String("save-wgsl", "", "Write expanded naga-validated WGSL shader module to path (with --demo)")
 	savePNG := fs.String("save-png", "", "Write rendered shader viewport PNG to path (with --demo)")
@@ -107,6 +108,14 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 	if fs.NArg() > 1 {
 		fmt.Fprintln(stderr, "trippad: expected at most one optional [spec.yaml] argument")
 		return 2
+	}
+	if strings.TrimSpace(*logFile) != "" {
+		closer, lErr := llm.OpenLogFile(strings.TrimSpace(*logFile))
+		if lErr != nil {
+			fmt.Fprintf(stderr, "trippad: --log-file: %v\n", lErr)
+			return 1
+		}
+		defer func() { _ = closer.Close() }()
 	}
 
 	gpuBackend, err := nebula.ParseGPUBackendMode(*gpuBackendStr)
@@ -212,6 +221,7 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 	}
 
 	autoPrivateNet := applyCLIOverrides(spec, cliOverrides{
+		interactive:      !*demoMode,
 		noEngine:         *noEngine,
 		provider:         strings.TrimSpace(*provider),
 		model:            strings.TrimSpace(*model),
@@ -258,6 +268,7 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 }
 
 type cliOverrides struct {
+	interactive      bool
 	noEngine         bool
 	provider         string
 	model            string
@@ -282,13 +293,19 @@ func applyCLIOverrides(spec *nodegraph.Spec, ov cliOverrides, grants *[]nodegrap
 		case svgnodes.PromptSourceID:
 			if ov.prompt != "" {
 				ns.Params["prompt"] = ov.prompt
+				ns.Params["emit_initial"] = true
 			} else if ov.loadedPresetJSON != "" {
+				ns.Params["emit_initial"] = false
+			} else if ov.interactive {
+				ns.Params["prompt"] = ""
 				ns.Params["emit_initial"] = false
 			}
 
 		case nodes.TripDocID:
 			if ov.loadedPresetJSON != "" {
 				ns.Params["preset_json"] = ov.loadedPresetJSON
+				ns.Params["emit_initial"] = true
+			} else if ov.interactive && ov.prompt == "" {
 				ns.Params["emit_initial"] = true
 			}
 

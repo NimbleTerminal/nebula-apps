@@ -125,8 +125,80 @@ func (c *Client) Stream(ctx context.Context, req Request, h Handlers) error {
 	if req.Temperature == 0 && c.cfg.Temperature > 0 {
 		req.Temperature = c.cfg.Temperature
 	}
-	_, err := c.agent.Stream(ctx, buildStreamCall(req, h))
-	return err
+	Logf("[llm.stream] provider=%s model=%s base_url=%q tools=%d msgs=%d images=%d max_tokens=%d temp=%.2f",
+		c.cfg.Provider, c.cfg.Model, c.cfg.BaseURL, len(c.tools), len(req.Messages), len(req.Images), req.MaxTokens, req.Temperature)
+
+	origToolCall := h.OnToolCall
+	h.OnToolCall = func(name, input string) {
+		Logf("[llm.tool_call] %s args=%s", name, input)
+		if origToolCall != nil {
+			origToolCall(name, input)
+		}
+	}
+	origFinish := h.OnFinish
+	h.OnFinish = func(u Usage, fr FinishReason) {
+		Logf("[llm.finish] provider=%s model=%s finish=%s in=%d out=%d reason=%d",
+			c.cfg.Provider, c.cfg.Model, fr, u.InputTokens, u.OutputTokens, u.ReasoningTokens)
+		if origFinish != nil {
+			origFinish(u, fr)
+		}
+	}
+
+	toolMap := make(map[string]Tool, len(c.tools))
+	for _, tl := range c.tools {
+		toolMap[tl.Name] = tl
+	}
+
+	messages := requestMessages(req)
+	roundsLeft := max(1, c.cfg.MaxRounds)
+
+	for {
+		res, err := c.agent.Stream(ctx, buildStreamCallWithMessages(messages, req, h))
+		if err != nil {
+			Logf("[llm.error] provider=%s model=%s base_url=%q err=%v", c.cfg.Provider, c.cfg.Model, c.cfg.BaseURL, err)
+			return err
+		}
+		if res == nil || len(res.Steps) == 0 || len(c.tools) == 0 {
+			return nil
+		}
+		roundsLeft -= len(res.Steps)
+		if roundsLeft <= 0 {
+			return nil
+		}
+
+		lastStep := res.Steps[len(res.Steps)-1]
+		if lastStep.Response.FinishReason == fantasy.FinishReasonToolCalls {
+			return nil
+		}
+		leaked := extractLeakedToolCalls(lastStep.Response.Content.Text(), c.tools)
+		if len(leaked) == 0 {
+			return nil
+		}
+
+		Logf("[llm.xml_fallback] recovered %d leaked tool call(s) from assistant text", len(leaked))
+		for _, st := range res.Steps {
+			messages = append(messages, st.Messages...)
+		}
+
+		var reply strings.Builder
+		for _, lc := range leaked {
+			tl, ok := toolMap[lc.Name]
+			if !ok {
+				continue
+			}
+			h.OnToolCall(lc.Name, lc.Arguments)
+			outText, runErr := tl.Run(ctx, lc.Arguments)
+			if runErr != nil {
+				outText = "ERROR: " + runErr.Error()
+			}
+			if h.OnToolResult != nil {
+				h.OnToolResult(lc.Name, outText)
+			}
+			fmt.Fprintf(&reply, "<tool_response>\n[%s]:\n%s\n</tool_response>\n", lc.Name, outText)
+		}
+		reply.WriteString("Continue using structured tool calls (wrap any XML tool call inside <tool_call>...</tool_call>) or provide your final answer.")
+		messages = append(messages, fantasy.NewUserMessage(reply.String()))
+	}
 }
 
 // Generate runs a single non-streaming turn with tool calls disabled.
@@ -137,6 +209,9 @@ func (c *Client) Generate(ctx context.Context, req Request) (Result, error) {
 	if req.Temperature == 0 && c.cfg.Temperature > 0 {
 		req.Temperature = c.cfg.Temperature
 	}
+	Logf("[llm.generate] provider=%s model=%s base_url=%q msgs=%d images=%d max_tokens=%d",
+		c.cfg.Provider, c.cfg.Model, c.cfg.BaseURL, len(req.Messages), len(req.Images), req.MaxTokens)
+
 	none := fantasy.ToolChoiceNone
 	call := fantasy.AgentCall{
 		Messages:   requestMessages(req),
@@ -152,12 +227,16 @@ func (c *Client) Generate(ctx context.Context, req Request) (Result, error) {
 	}
 	res, err := c.agent.Generate(ctx, call)
 	if err != nil {
+		Logf("[llm.error] provider=%s model=%s base_url=%q err=%v", c.cfg.Provider, c.cfg.Model, c.cfg.BaseURL, err)
 		return Result{}, err
 	}
+	u := usageFromFantasy(res.TotalUsage)
+	Logf("[llm.finish] provider=%s model=%s finish=%s in=%d out=%d",
+		c.cfg.Provider, c.cfg.Model, res.Response.FinishReason, u.InputTokens, u.OutputTokens)
 	return Result{
 		Text:      res.Response.Content.Text(),
 		Reasoning: res.Response.Content.ReasoningText(),
-		Usage:     usageFromFantasy(res.TotalUsage),
+		Usage:     u,
 		Finish:    FinishReason(res.Response.FinishReason),
 	}, nil
 }
@@ -249,7 +328,11 @@ func (c *Client) Ping(ctx context.Context) error {
 }
 
 func buildStreamCall(req Request, h Handlers) fantasy.AgentStreamCall {
-	call := fantasy.AgentStreamCall{Messages: requestMessages(req)}
+	return buildStreamCallWithMessages(requestMessages(req), req, h)
+}
+
+func buildStreamCallWithMessages(messages []fantasy.Message, req Request, h Handlers) fantasy.AgentStreamCall {
+	call := fantasy.AgentStreamCall{Messages: messages}
 	if req.MaxTokens > 0 {
 		mt := int64(req.MaxTokens)
 		call.MaxOutputTokens = &mt
@@ -347,16 +430,36 @@ type agentTool struct {
 	po fantasy.ProviderOptions
 }
 
-func (a *agentTool) Info() fantasy.ToolInfo {
-	params := a.t.Parameters
-	if params == nil {
-		params = map[string]any{}
+// normalizeToolParameters ensures Parameters is always a flat property-name ->
+// JSON-schema-object map as expected by fantasy.ToolInfo (unwrapping an outer
+// `{"type": "object", "properties": ...}` envelope if a caller passed one).
+func normalizeToolParameters(raw map[string]any, req []string) (map[string]any, []string) {
+	if len(raw) == 0 {
+		return map[string]any{}, req
 	}
+	if t, ok := raw["type"].(string); ok && t == "object" {
+		if props, ok := raw["properties"].(map[string]any); ok {
+			if len(req) == 0 {
+				if rSlice, ok := raw["required"].([]string); ok {
+					req = rSlice
+				}
+			}
+			return props, req
+		}
+		if _, hasProps := raw["properties"]; !hasProps && len(raw) == 1 {
+			return map[string]any{}, req
+		}
+	}
+	return raw, req
+}
+
+func (a *agentTool) Info() fantasy.ToolInfo {
+	params, req := normalizeToolParameters(a.t.Parameters, a.t.Required)
 	return fantasy.ToolInfo{
 		Name:        a.t.Name,
 		Description: a.t.Description,
 		Parameters:  params,
-		Required:    a.t.Required,
+		Required:    req,
 	}
 }
 

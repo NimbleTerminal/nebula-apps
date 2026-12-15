@@ -10,17 +10,18 @@ vars:
 
 tasks:
   default:
-    desc: Build bin/svgpad, bin/cadpad, and bin/trippad
+    desc: Build bin/svgpad, bin/cadpad, bin/trippad, and bin/glyphpad
     cmds:
       - task: build
 
   build:
-    desc: Build all packages, bin/svgpad, bin/cadpad, and bin/trippad
+    desc: Build all packages, bin/svgpad, bin/cadpad, bin/trippad, and bin/glyphpad
     cmds:
       - go build ./...
       - go build -o bin/svgpad{{.EXE}} ./cmd/svgpad
       - go build -o bin/cadpad{{.EXE}} ./cmd/cadpad
       - go build -o bin/trippad{{.EXE}} ./cmd/trippad
+      - go build -o bin/glyphpad{{.EXE}} ./cmd/glyphpad
 
   vet:
     desc: Run go vet across root module and optional driver submodules
@@ -35,7 +36,7 @@ tasks:
       - go -C drivers/ds4go test -race -count=1 ./...
 
   wasm:
-    desc: Verify GOOS=js GOARCH=wasm vet and compilation across all packages (svgpad + cadpad + trippad)
+    desc: Verify GOOS=js GOARCH=wasm vet and compilation across all packages (svgpad + cadpad + trippad + glyphpad)
     env:
       GOOS: js
       GOARCH: wasm
@@ -44,7 +45,7 @@ tasks:
       - go build ./...
 
   demo:
-    desc: Run headless one-shot verification across all embedded svgpad, cadpad, and trippad presets
+    desc: Run headless one-shot verification across all embedded svgpad, cadpad, trippad, and glyphpad presets
     cmds:
       - go run ./cmd/svgpad --demo --no-engine --preset svgpad-small
       - go run ./cmd/svgpad --demo --no-engine --preset svgpad-vision-loop
@@ -57,6 +58,10 @@ tasks:
       - go run ./cmd/trippad --demo --no-engine --preset trippad-vision-loop
       - go run ./cmd/trippad --demo --no-engine --preset trippad-multipass
       - go run ./cmd/trippad --demo --no-engine --preset trippad-3d-stage
+      - go run ./cmd/glyphpad --demo --no-engine --preset glyphpad-small
+      - go run ./cmd/glyphpad --demo --no-engine --preset glyphpad-vision-loop
+      - go run ./cmd/glyphpad --demo --no-engine --preset glyphpad-tuiffects
+      - go run ./cmd/glyphpad --demo --no-engine --preset glyphpad-showdown
 
   fuzz:
     desc: Run bounded fuzz targets in svgpad/svgdoc

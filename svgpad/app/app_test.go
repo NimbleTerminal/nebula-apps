@@ -195,13 +195,18 @@ func TestExperienceEndToEndPromptUndoExportAndStudioToggle(t *testing.T) {
 		t.Fatalf("expected Ctrl+Y redo to restore second SVG")
 	}
 
-	// Toggle Vision Critic Gate via Ctrl+K.
+	// Ctrl+K clears the prompt input line when focused; F3 / Alt+K (or Ctrl+K when blurred) toggles Vision Critic Gate.
+	ui.promptSlot.SetValue("draft text to clear")
+	_, _ = ui.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+	if ui.promptSlot.Value() != "" {
+		t.Fatalf("expected Ctrl+K to clear focused prompt input, got %q", ui.promptSlot.Value())
+	}
 	if ui.isCriticGateOpen() {
 		t.Fatalf("expected critic_gate initially closed")
 	}
-	_, _ = ui.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+	_, _ = ui.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModAlt})
 	if !ui.isCriticGateOpen() {
-		t.Fatalf("expected critic_gate open after Ctrl+K")
+		t.Fatalf("expected critic_gate open after Alt+K")
 	}
 
 	// Export .svg and .png artifacts.
