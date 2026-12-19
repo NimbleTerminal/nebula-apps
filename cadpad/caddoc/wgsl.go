@@ -10,7 +10,7 @@ import (
 
 	"github.com/chewxy/math32"
 	"github.com/soypat/geometry/ms3"
-	"github.com/soypat/gsdf/glbuild"
+	"github.com/soypat/gsdf/gpusdf/glbuild"
 )
 
 const sdfRaymarchKernelTemplate = `
@@ -222,12 +222,12 @@ func BuildRaymarchWGSL(parts []*Part) (string, error) {
 		if part == nil || part.SDF.Shader() == nil {
 			return "", fmt.Errorf("caddoc: nil SDF shader on part %d", idx)
 		}
-		glsl, err := generatePartGLSL(part.SDF)
+		src, top, err := generatePartShader(part.SDF)
 		if err != nil {
-			return "", fmt.Errorf("glsl %q: %w", part.Name, err)
+			return "", fmt.Errorf("shader %q: %w", part.Name, err)
 		}
 		prefix := fmt.Sprintf("part%d_", idx)
-		wgslFuncs, topFn, err := transpileGLSLWithPrefix(glsl, prefix)
+		wgslFuncs, topFn, err := adaptPartShader(src, prefix, top)
 		if err != nil {
 			return "", fmt.Errorf("wgsl %q: %w", part.Name, err)
 		}
@@ -364,13 +364,76 @@ func EncodeRaymarchUniformsForBounds(
 	return b
 }
 
-func generatePartGLSL(s SDF3) (string, error) {
+func generatePartShader(s SDF3) (string, string, error) {
 	var buf bytes.Buffer
 	prog := glbuild.NewDefaultProgrammer()
-	if _, _, _, err := prog.WriteSDFDecl(&buf, s.Shader()); err != nil {
-		return "", err
+	base, _, _, err := prog.WriteSDFDecl(&buf, s.Shader())
+	if err != nil {
+		return "", "", err
 	}
-	return buf.String(), nil
+	return buf.String(), base, nil
+}
+
+// adaptPartShader prefixes gsdf v0.1.0's native WGSL so multiple parts can be
+// concatenated. Older GLSL declarations still go through the GLSL transpiler.
+func adaptPartShader(src, prefix, top string) (string, string, error) {
+	trimmed := strings.TrimSpace(src)
+	if strings.HasPrefix(trimmed, "fn ") || strings.Contains(src, "\nfn ") {
+		return prefixNativeWGSL(src, prefix, top)
+	}
+	return transpileGLSLWithPrefix(src, prefix)
+}
+
+func prefixNativeWGSL(src, prefix, top string) (string, string, error) {
+	src = normalizeFloatLiterals(src)
+	// gsdf emits function-scope `const` for immutable locals. naga accepts `let`.
+	src = strings.ReplaceAll(src, "const ", "let ")
+	names := wgslFuncNames(src)
+	if len(names) == 0 {
+		return "", "", fmt.Errorf("transpile: no WGSL function declarations found")
+	}
+	repl := make(map[string]string, len(names))
+	for _, name := range names {
+		repl[name] = prefix + name
+	}
+	out := replaceWholeWords(src, repl)
+	newTop, ok := repl[top]
+	if !ok {
+		return "", "", fmt.Errorf("transpile: top function %q missing from WGSL", top)
+	}
+	return out, newTop, nil
+}
+
+func wgslFuncNames(src string) []string {
+	var names []string
+	seen := make(map[string]bool)
+	i := 0
+	for i < len(src) {
+		j := strings.Index(src[i:], "fn ")
+		if j < 0 {
+			break
+		}
+		j += i
+		if j > 0 && isIdentChar(src[j-1]) {
+			i = j + 3
+			continue
+		}
+		k := j + 3
+		for k < len(src) && isSpace(src[k]) {
+			k++
+		}
+		start := k
+		for k < len(src) && isIdentChar(src[k]) {
+			k++
+		}
+		name := src[start:k]
+		if name != "" && !seen[name] {
+			seen[name] = true
+			names = append(names, name)
+		}
+		i = k
+	}
+	return names
 }
 
 // -----------------------------------------------------------------------------

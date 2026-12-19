@@ -22,9 +22,9 @@ import (
 	"github.com/soypat/geometry/ms2"
 	"github.com/soypat/geometry/ms3"
 	"github.com/soypat/gsdf/forge/threads"
-	"github.com/soypat/gsdf/glbuild"
 	"github.com/soypat/gsdf/gleval"
 	"github.com/soypat/gsdf/glrender"
+	"github.com/soypat/gsdf/gpusdf/glbuild"
 	lua "github.com/yuin/gopher-lua"
 
 	"nimbleterminal.dev/nebula"

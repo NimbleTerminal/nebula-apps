@@ -11,7 +11,7 @@ import (
 	"github.com/soypat/gsdf"
 	"github.com/soypat/gsdf/forge/textsdf"
 	"github.com/soypat/gsdf/forge/threads"
-	"github.com/soypat/gsdf/glbuild"
+	"github.com/soypat/gsdf/gpusdf/glbuild"
 )
 
 // SDF3 is an immutable 3D signed-distance-function value backed directly by
