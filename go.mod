@@ -6,10 +6,10 @@ toolchain go1.27.5
 
 require (
 	charm.land/bubbletea/v2 v2.4.1
-	charm.land/fantasy v0.48.5
+	charm.land/fantasy v0.48.6
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/Gaurav-Gosain/tuiffects v0.7.1
-	github.com/NimbleMarkets/ntcharts/v2 v2.11.0
+	github.com/NimbleMarkets/ntcharts/v2 v2.12.0
 	github.com/NimbleMarkets/oksvg v0.1.7
 	github.com/charmbracelet/openai-go v0.0.0-20260921175203-216db9e71b83
 	github.com/charmbracelet/x/ansi v0.12.1
@@ -25,7 +25,7 @@ require (
 	nimbleterminal.dev/ntfonts v0.3.1
 	nimbleterminal.dev/ntlayout v0.2.0
 	nimbleterminal.dev/ntnodegraph v0.2.2
-	nimbleterminal.dev/ntpicture v0.3.2-0.20261213232530-5f25c959b63e
+	nimbleterminal.dev/ntpicture v0.3.2
 	nimbleterminal.dev/ntsvg v0.7.0
 )
 
@@ -47,13 +47,13 @@ require (
 	github.com/extism/go-sdk v1.7.1 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
-	github.com/go-webgpu/goffi v0.6.9-0.20261213231421-384c00c72a45 // indirect
+	github.com/go-webgpu/goffi v0.6.10 // indirect
 	github.com/go-webgpu/webgpu v0.5.5 // indirect
 	github.com/gobwas/glob v0.2.3 // indirect
 	github.com/goccy/go-yaml v1.19.2 // indirect
 	github.com/gogpu/gpucontext v0.32.1 // indirect
-	github.com/gogpu/gputypes v0.9.2 // indirect
-	github.com/gogpu/naga v0.22.8 // indirect
+	github.com/gogpu/gputypes v0.9.3 // indirect
+	github.com/gogpu/naga v0.22.11 // indirect
 	github.com/gogpu/wgpu v0.35.7 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/ianlancetaylor/demangle v0.0.0-20240805132620-81f5be970eca // indirect
@@ -64,6 +64,7 @@ require (
 	github.com/molecule-man/go-brrr v1.3.1 // indirect
 	github.com/muesli/cancelreader v0.2.2 // indirect
 	github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06 // indirect
+	github.com/sinshu/go-meltysynth v0.0.0-20230205031334-05d311382fc4 // indirect
 	github.com/srwiley/rasterx v0.0.0-20261128054241-78f2104be592 // indirect
 	github.com/tetratelabs/wabin v0.0.0-20230304001439-f6f874872834 // indirect
 	github.com/tetratelabs/wazero v1.12.0 // indirect
@@ -74,6 +75,7 @@ require (
 	github.com/xo/terminfo v1.3.1 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	github.com/zkrebbekx/go-mermaid v0.1.6 // indirect
+	gitlab.com/gomidi/midi/v2 v2.3.24 // indirect
 	go.opentelemetry.io/proto/otlp v1.12.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/net v0.65.0 // indirect
@@ -81,6 +83,7 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
+	nimbleterminal.dev/ntaudio v0.2.0 // indirect
 	nimbleterminal.dev/ntcamera v0.3.2 // indirect
 	nimbleterminal.dev/ntcanvas v0.3.1 // indirect
 	nimbleterminal.dev/ntconfine v0.4.0 // indirect
@@ -91,7 +94,7 @@ require (
 	nimbleterminal.dev/ntmediabox v0.4.0 // indirect
 	nimbleterminal.dev/ntmediabox/pkg/mediabox v0.4.0 // indirect
 	nimbleterminal.dev/nttypeset v0.4.0 // indirect
-	nimbleterminal.dev/ntvideo v0.7.0 // indirect
+	nimbleterminal.dev/ntvideo v0.9.0 // indirect
 )
 
 // Vector rendering fork used by oksvg, nttypeset, and ntsvg (same as ../nebula).

@@ -5,7 +5,7 @@ go 1.27.4
 toolchain go1.27.5
 
 require (
-	charm.land/fantasy v0.48.5
+	charm.land/fantasy v0.48.6
 	nimbleterminal.dev/nebula-apps v0.0.0
 )
 
@@ -52,7 +52,7 @@ require (
 	nimbleterminal.dev/ntconfine/pkg/confine v0.4.1-0.20261215032301-16898ad98e11 // indirect
 	nimbleterminal.dev/ntmediabox v0.4.0 // indirect
 	nimbleterminal.dev/ntmediabox/pkg/mediabox v0.4.0 // indirect
-	nimbleterminal.dev/ntpicture v0.3.2-0.20261213232530-5f25c959b63e // indirect
+	nimbleterminal.dev/ntpicture v0.3.2 // indirect
 	nimbleterminal.dev/ntsvg v0.7.0 // indirect
 )
 
