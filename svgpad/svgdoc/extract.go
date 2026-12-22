@@ -22,8 +22,8 @@ func ExtractSVG(raw string, normalizeNS bool) (string, bool) {
 	}
 	// Preserve an optional leading <?xml ...?> prolog immediately preceding <svg>.
 	docStart := start
-	if xmlIdx := strings.LastIndex(strings.ToLower(cleaned[:start]), "<?xml"); xmlIdx >= 0 {
-		if strings.TrimSpace(cleaned[xmlIdx:start]) != "" && strings.HasPrefix(strings.TrimSpace(cleaned[xmlIdx:start]), "<?xml") {
+	if xmlIdx := strings.LastIndex(asciiLower(cleaned[:start]), "<?xml"); xmlIdx >= 0 {
+		if trimmed := strings.TrimSpace(cleaned[xmlIdx:start]); trimmed != "" && strings.HasPrefix(asciiLower(trimmed), "<?xml") {
 			if piEnd := strings.Index(cleaned[xmlIdx:start], "?>"); piEnd >= 0 && strings.TrimSpace(cleaned[xmlIdx+piEnd+2:start]) == "" {
 				docStart = xmlIdx
 			}
@@ -32,7 +32,7 @@ func ExtractSVG(raw string, normalizeNS bool) (string, bool) {
 	sub := cleaned[docStart:]
 
 	// Prefer the last closing </svg> so nested <svg> viewports remain intact.
-	lowerSub := strings.ToLower(sub)
+	lowerSub := asciiLower(sub)
 	if endIdx := strings.LastIndex(lowerSub, "</svg>"); endIdx >= 0 {
 		candidate := strings.TrimSpace(sub[:endIdx+len("</svg>")])
 		if normalizeNS {
@@ -79,7 +79,7 @@ func EnsureSVGNamespace(svgStr string) string {
 
 func stripThinkBlocks(s string) string {
 	for {
-		lower := strings.ToLower(s)
+		lower := asciiLower(s)
 		start := strings.Index(lower, "<think>")
 		if start < 0 {
 			return s
@@ -118,7 +118,7 @@ func unwrapCodeFence(s string) string {
 }
 
 func findSVGStart(s string) int {
-	lower := strings.ToLower(s)
+	lower := asciiLower(s)
 	offset := 0
 	for {
 		idx := strings.Index(lower[offset:], "<svg")
@@ -139,6 +139,23 @@ func findSVGStart(s string) int {
 
 func hasSVGTagPrefix(s string) bool {
 	return findSVGStart(s) == 0
+}
+
+// asciiLower lowercases ASCII A-Z bytes while preserving exact byte offsets
+// across multi-byte and invalid UTF-8 sequences.
+func asciiLower(s string) string {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c >= 'A' && c <= 'Z' {
+			b := []byte(s)
+			for j := i; j < len(b); j++ {
+				if b[j] >= 'A' && b[j] <= 'Z' {
+					b[j] += 'a' - 'A'
+				}
+			}
+			return string(b)
+		}
+	}
+	return s
 }
 
 func findOpeningTagEnd(s string) int {

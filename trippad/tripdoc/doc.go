@@ -343,11 +343,12 @@ func ParseCandidate(raw string, fallbackName string) (Preset, error) {
 func stripThinkBlocks(s string) string {
 	out := s
 	for {
-		lo := strings.Index(strings.ToLower(out), "<think>")
+		lower := asciiLower(out)
+		lo := strings.Index(lower, "<think>")
 		if lo < 0 {
 			break
 		}
-		hi := strings.Index(strings.ToLower(out[lo:]), "</think>")
+		hi := strings.Index(lower[lo:], "</think>")
 		if hi < 0 {
 			out = out[:lo]
 			break
@@ -355,6 +356,21 @@ func stripThinkBlocks(s string) string {
 		out = out[:lo] + out[lo+hi+len("</think>"):]
 	}
 	return out
+}
+
+func asciiLower(s string) string {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c >= 'A' && c <= 'Z' {
+			b := []byte(s)
+			for j := i; j < len(b); j++ {
+				if b[j] >= 'A' && b[j] <= 'Z' {
+					b[j] += 'a' - 'A'
+				}
+			}
+			return string(b)
+		}
+	}
+	return s
 }
 
 func unwrapCodeFence(s string) (string, bool) {

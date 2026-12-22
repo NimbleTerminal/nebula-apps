@@ -173,6 +173,8 @@ func FuzzExtractAndValidateSVG(f *testing.F) {
 	f.Add(ProceduralSVG("seed rosette", 200, 120))
 	f.Add("```svg\n<svg viewBox=\"0 0 20 20\"><circle cx=\"10\" cy=\"10\" r=\"5\"/></svg>\n```")
 	f.Add("<think>plan</think><svg xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 0 L10 10 Z\"/></svg>")
+	f.Add("<svg \x8f</svg>")
+	f.Add("<THINK>\x8f</THINK><SVG viewBox=\"0 0 10 10\"/>")
 	f.Fuzz(func(t *testing.T, raw string) {
 		if len(raw) > 64<<10 {
 			return
