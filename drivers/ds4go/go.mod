@@ -1,12 +1,12 @@
 module nimbleterminal.dev/nebula-apps/drivers/ds4go
 
-go 1.27.4
+go 1.27.0
 
 toolchain go1.27.5
 
 require (
 	charm.land/fantasy v0.48.6
-	nimbleterminal.dev/nebula-apps v0.0.0
+	nimbleterminal.dev/nebula-apps v0.1.0
 )
 
 require (
@@ -60,9 +60,7 @@ replace nimbleterminal.dev/nebula-apps => ../..
 
 replace github.com/srwiley/rasterx => github.com/neomantra/rasterx v0.1.1
 
-replace nimbleterminal.dev/nebula => ../../../nebula
-
-// Temporary upstream fixes required by nt3d v0.17.0 (same pins as ../nebula).
+// Temporary upstream fixes required by nt3d v0.17.0 (the same pins as nebula).
 replace github.com/gogpu/wgpu => github.com/neomantra/wgpu v0.0.0-20261231001708-26d2e1f81ad8
 
 replace github.com/charmbracelet/ultraviolet => github.com/neomantra/ultraviolet v0.0.0-20261231014519-868b075fce4e

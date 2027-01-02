@@ -1,6 +1,6 @@
 module nimbleterminal.dev/nebula-apps
 
-go 1.27.4
+go 1.27.0
 
 toolchain go1.27.5
 
@@ -15,12 +15,12 @@ require (
 	github.com/charmbracelet/x/ansi v0.12.4
 	github.com/chewxy/math32 v1.12.0
 	github.com/mattn/go-runewidth v0.0.34
-	github.com/soypat/geometry v0.0.0-20260615162427-dce6cc7451b3
+	github.com/soypat/geometry v0.0.0-20261223210445-4e117f0564c8
 	github.com/soypat/gsdf v0.1.0
 	github.com/spf13/pflag v1.1.0
 	github.com/yuin/gopher-lua v1.1.2
 	golang.org/x/image v0.49.0
-	nimbleterminal.dev/nebula v0.1.0
+	nimbleterminal.dev/nebula v0.1.1
 	nimbleterminal.dev/nt3d v0.17.0
 	nimbleterminal.dev/ntfonts v0.3.1
 	nimbleterminal.dev/ntlayout v0.3.0
@@ -97,13 +97,10 @@ require (
 	nimbleterminal.dev/ntvideo v0.12.1 // indirect
 )
 
-// Vector rendering fork used by oksvg, nttypeset, and ntsvg (same as ../nebula).
+// Vector rendering fork used by oksvg, nttypeset, and ntsvg (the same as nebula).
 replace github.com/srwiley/rasterx => github.com/neomantra/rasterx v0.1.1
 
-// Local sibling checkout during active Nebula development.
-replace nimbleterminal.dev/nebula => ../nebula
-
-// Temporary upstream fixes required by nt3d v0.17.0 (same pins as ../nebula).
+// Temporary upstream fixes required by nt3d v0.17.0 (the same pins as nebula).
 replace github.com/gogpu/wgpu => github.com/neomantra/wgpu v0.0.0-20261231001708-26d2e1f81ad8
 
 replace github.com/charmbracelet/ultraviolet => github.com/neomantra/ultraviolet v0.0.0-20261231014519-868b075fce4e
