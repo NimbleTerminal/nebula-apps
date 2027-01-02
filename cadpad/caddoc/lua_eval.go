@@ -366,7 +366,7 @@ func EvaluateLuaWithOptions(ctx context.Context, script string, opts EvalOptions
 
 	execCtx, cancel := context.WithTimeout(ctx, DefaultLuaTimeout)
 	defer cancel()
-	L.SetContext(execCtx)
+	L.SetContext(scriptContext(execCtx))
 	err := L.DoString(script)
 	L.RemoveContext()
 

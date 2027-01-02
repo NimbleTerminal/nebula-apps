@@ -5,6 +5,7 @@ package caddoc
 
 import (
 	"context"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,22 @@ func evalWithin(t *testing.T, script string) error {
 	case <-time.After(3 * time.Second):
 		t.Fatal("the script outlived its time limit")
 		return nil
+	}
+}
+
+func TestTimeLimitStopsALoop(t *testing.T) {
+	for name, script := range map[string]string{
+		"loop":      "while true do end",
+		"coroutine": "coroutine.resume(coroutine.create(function() while true do end end))",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if name == "coroutine" && runtime.GOOS == "js" {
+				t.Skip("a busy coroutine still holds the only thread: see yieldingContext")
+			}
+			if err := evalWithin(t, script); err == nil {
+				t.Fatal("the script finished; want a time limit error")
+			}
+		})
 	}
 }
 

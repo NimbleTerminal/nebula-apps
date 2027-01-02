@@ -535,7 +535,7 @@ func (l *Library) ValidateModuleSource(ctx context.Context, rawName, content str
 
 	execCtx, cancel := context.WithTimeout(ctx, DefaultLuaTimeout)
 	defer cancel()
-	L.SetContext(execCtx)
+	L.SetContext(scriptContext(execCtx))
 
 	fn, loadErr := L.Load(strings.NewReader(content), "<"+modName+">")
 	if loadErr != nil {
