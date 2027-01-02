@@ -26,6 +26,7 @@ import (
 
 	"nimbleterminal.dev/nebula"
 	"nimbleterminal.dev/nebula-apps/internal/agent"
+	"nimbleterminal.dev/nebula-apps/internal/version"
 	"nimbleterminal.dev/nebula-apps/llm"
 	svgnodes "nimbleterminal.dev/nebula-apps/svgpad/nodes"
 	"nimbleterminal.dev/nebula-apps/trippad/app"
@@ -39,7 +40,7 @@ import (
 	"nimbleterminal.dev/ntnodegraph/editor"
 )
 
-var version = "dev"
+var appVersion = version.String()
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -58,7 +59,7 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 	listPresets := fs.Bool("list-presets", false, "List embedded trippad preset patches and exit")
 	printVersion := fs.BoolP("version", "v", false, "Print version and exit")
 
-	provider := fs.String("provider", "", "Override LLM provider on agent nodes (mock, ollama, kronk, llamacpp, lmstudio, vllm, openaicompat, openai, openrouter, anthropic, google, ds4go)")
+	provider := fs.String("provider", "", "Override LLM provider on agent nodes (mock, ollama, kronk, llamacpp, lmstudio, vllm, openaicompat, openai, openrouter, anthropic, google)")
 	model := fs.String("model", "", "Override model ID on agent/trip-coder@1 nodes")
 	baseURL := fs.String("base-url", "", "Override HTTP API base URL on agent nodes")
 	apiKey := fs.String("api-key", "", "Override API key on agent nodes (prefer env vars)")
@@ -95,7 +96,7 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 		return 2
 	}
 	if *printVersion {
-		fmt.Fprintf(stdout, "trippad %s\n", version)
+		fmt.Fprintf(stdout, "trippad %s\n", appVersion)
 		return 0
 	}
 	if *listPresets {
@@ -153,7 +154,7 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 
 	if *mcpStdio {
 		srv, sErr := mcp.NewServer(mcp.Config{
-			Version:       version,
+			Version:       appVersion,
 			Catalog:       cat,
 			LibraryDirs:   *libFlags,
 			WorkspaceRoot: ".",
@@ -705,7 +706,7 @@ func runStudio(ctx context.Context, a studioRunArgs) int {
 		mcpBridge = studio.NewRemoteBridge(st)
 		mcpBridge.BindProgram(prog.Send)
 		mcpSrv, mErr := mcp.NewServer(mcp.Config{
-			Version:     version,
+			Version:     appVersion,
 			Catalog:     a.cat,
 			LibraryDirs: a.libDirs,
 			Policy:      a.policy,
