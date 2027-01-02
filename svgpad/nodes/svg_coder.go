@@ -431,7 +431,7 @@ func (n *svgCoderNode) executeJob(parentCtx context.Context, job coderJob, out n
 	n.lastCandidate = finalSVG
 	n.mu.Unlock()
 
-	if finalSVG == lastStreamedValidSVG {
+	if finalSVG == strings.TrimSpace(lastStreamedValidSVG) {
 		return nil
 	}
 	sv, err := nebula.StringValue(finalSVG)

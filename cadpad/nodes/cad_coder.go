@@ -463,7 +463,7 @@ func (n *cadCoderNode) executeJob(parentCtx context.Context, job cadCoderJob, ou
 	n.lastCandidate = finalLua
 	n.mu.Unlock()
 
-	if finalLua == lastStreamedValid {
+	if finalLua == strings.TrimSpace(lastStreamedValid) {
 		return nil
 	}
 	lv, err := nebula.StringValue(finalLua)
