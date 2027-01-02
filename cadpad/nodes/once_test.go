@@ -22,8 +22,13 @@ func TestCoderSendsItsScriptOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec.Nodes["viewport"].Params["mode"] = "discard"
+	clock, err := agent.NewClock(60)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var sent []string
 	eng, err := nebula.NewEngine(spec, nodes.Catalog(), nebula.EngineOptions{
+		Clock: clock,
 		Policy: nebula.Policy{
 			Grants:     []nodegraph.Capability{{Kind: "gpu"}},
 			GPUBackend: nebula.GPUBackendSoftware,
@@ -39,7 +44,7 @@ func TestCoderSendsItsScriptOnce(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	if err := agent.RunOnce(ctx, eng); err != nil {
+	if err := agent.RunOnce(ctx, eng, clock); err != nil {
 		t.Fatal(err)
 	}
 	if len(sent) != 1 {

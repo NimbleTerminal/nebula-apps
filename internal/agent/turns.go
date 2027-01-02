@@ -83,23 +83,52 @@ func (t *Turns) state() (idle bool, begun int, err error) {
 	return idle, t.begun, t.err
 }
 
+// Clock is the clock of an engine that RunOnce runs. Stopping it ends the run
+// between two frames. Engine.Stop would also cancel a frame that is being
+// drawn, and the node that draws it would report an error.
+type Clock struct {
+	ticker *nebula.TickerClock
+	stop   chan struct{}
+}
+
+// NewClock returns a clock that ticks fps times a second.
+func NewClock(fps float64) (*Clock, error) {
+	ticker, err := nebula.NewTickerClock(fps)
+	if err != nil {
+		return nil, err
+	}
+	return &Clock{ticker, make(chan struct{})}, nil
+}
+
+// Start implements nebula.Clock.
+func (c *Clock) Start(ctx context.Context) <-chan nebula.FrameTick {
+	ctx, cancel := context.WithCancel(ctx)
+	go func() {
+		defer cancel()
+		select {
+		case <-c.stop:
+		case <-ctx.Done():
+		}
+	}()
+	return c.ticker.Start(ctx)
+}
+
 // RunOnce runs eng until its agents have finished, repairs included, and their
-// work has been drawn. It returns an error as soon as a turn fails.
+// work has been drawn. It returns an error as soon as a turn fails. Eng must
+// use clock, and can run only once.
 //
 // Nebula's StopAfterFirstRender is not enough for a graph with an agent. A
 // model that works in steps has its first step drawn long before its last, some
 // surfaces draw before there is any work to show, and after a failed turn there
 // may never be a picture. Use it only if StartsTurn is false.
-func RunOnce(ctx context.Context, eng *nebula.Engine) error {
+func RunOnce(ctx context.Context, eng *nebula.Engine, clock *Clock) error {
 	turns := &Turns{change: make(chan struct{}, 1)}
 	ctx, cancel := context.WithCancel(context.WithValue(ctx, turnsKey{}, turns))
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
 		turns.waitUntilDrawn(ctx, eng)
-		if ctx.Err() == nil {
-			eng.Stop()
-		}
+		close(clock.stop)
 	}()
 	err := eng.Run(ctx)
 	cancel()

@@ -365,7 +365,7 @@ func runDemo(
 		}
 	}
 
-	clk, err := nebula.NewTickerClock(fps)
+	clk, err := agent.NewClock(fps)
 	if err != nil {
 		fmt.Fprintf(stderr, "glyphpad: %v\n", err)
 		return 2
@@ -439,7 +439,7 @@ func runDemo(
 		return 1
 	}
 
-	if err := agent.RunOnce(ctx, eng); err != nil {
+	if err := agent.RunOnce(ctx, eng, clk); err != nil {
 		fmt.Fprintf(stderr, "glyphpad: %v\n", err)
 		return 1
 	}

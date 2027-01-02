@@ -21,9 +21,14 @@ func TestCoderSendsItsDrawingOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec.Nodes["viewport"].Params["mode"] = "discard"
+	clock, err := agent.NewClock(60)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var sent []string
 	eng, err := nebula.NewEngine(spec, nodes.Catalog(), nebula.EngineOptions{
-		Tap: nebula.TapConfig{WatchedNodes: map[string]string{"coder": "svg"}},
+		Clock: clock,
+		Tap:   nebula.TapConfig{WatchedNodes: map[string]string{"coder": "svg"}},
 		OnTap: func(ev nebula.OutletTapEvent) {
 			s, _ := ev.Value.StringVal()
 			sent = append(sent, s)
@@ -34,7 +39,7 @@ func TestCoderSendsItsDrawingOnce(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	if err := agent.RunOnce(ctx, eng); err != nil {
+	if err := agent.RunOnce(ctx, eng, clock); err != nil {
 		t.Fatal(err)
 	}
 	if len(sent) != 1 {
