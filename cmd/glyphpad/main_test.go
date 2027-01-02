@@ -71,3 +71,11 @@ func TestGlyphPadCLIDemoExportsAndLoadGlyph(t *testing.T) {
 		t.Fatalf("expected non-empty reloaded PNG (err=%v)", err)
 	}
 }
+
+func TestUnknownFlagIsNamed(t *testing.T) {
+	var out, errOut bytes.Buffer
+	code := runContext(t.Context(), []string{"--no-such-flag"}, strings.NewReader(""), &out, &errOut)
+	if code != 2 || !strings.Contains(errOut.String(), "--no-such-flag") {
+		t.Fatalf("exit %d, stderr %q; want exit 2 and the flag's name", code, errOut.String())
+	}
+}

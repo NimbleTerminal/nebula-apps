@@ -85,6 +85,7 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 		if err == pflag.ErrHelp {
 			return 0
 		}
+		fmt.Fprintf(stderr, "svgpad: %v (see --help)\n", err)
 		return 2
 	}
 	if *printVersion {
