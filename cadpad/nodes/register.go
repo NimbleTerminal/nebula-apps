@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 // Package nodes registers the Max/MSP-style Nebula node palette for cadpad:
 // Fantasy/ds4go Lua CAD coders, sandboxed gsdf/forge evaluators with undo/redo
 // emitting first-class scene<sdf> values, GPU WGSL sphere-tracing raymarchers,

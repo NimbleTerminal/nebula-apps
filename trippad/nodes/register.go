@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 // Package nodes implements trippad's Nebula node types: multi-provider
 // Fantasy/ds4go WGSL shader coders, stateful parameter/shader controllers with
 // naga diagnostics and undo/redo, and 2x2 temporal motion contact-sheet rasterizers.

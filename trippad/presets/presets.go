@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 // Package presets embeds trippad's curated Nebula YAML node-graph patches.
 package presets
 

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 // Package nodes registers the Max/MSP-style Nebula node palette for svgpad:
 // prompt sources, Fantasy/ds4go SVG coders, stateful SVG DOM validators with
 // undo/redo, pure-Go oksvg rasterizers, traffic gates, and multimodal vision

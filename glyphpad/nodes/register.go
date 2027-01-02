@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 // Package nodes implements glyphpad's Nebula node types: multi-provider
 // Fantasy/ds4go Unicode & Braille glyph coders, stateful canvas validators with
 // stroke-by-stroke step debugging and undo/redo, live tuiffects/CRT/matrix cell

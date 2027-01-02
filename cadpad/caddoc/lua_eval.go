@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 // Package caddoc implements sandboxed Lua SDF evaluation (binding the full
 // github.com/soypat/gsdf 2D/3D CAD builder, ms2.PolygonBuilder sketcher,
 // forge/threads mechanical fasteners, and forge/textsdf ISO-3098 lettering),

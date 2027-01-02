@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 // Command trippad launches an interactive live WGSL shader + 16-slider synthesizer
 // and Nebula Studio node-graph patchbay powered by charm.land/fantasy,
 // pure-Go gogpu/naga WGSL validation, WebGPU shader/filter/scene3d pipelines, and ntlayout.

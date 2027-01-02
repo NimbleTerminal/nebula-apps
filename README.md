@@ -194,7 +194,19 @@ go run ./cmd/svgpad --demo --no-engine --preset svgpad-small --save-svg out.svg 
 
 ## Development
 
+`go.mod` builds against a checkout of [Nebula](https://github.com/NimbleTerminal/nebula) next to this one, at `../nebula`.
+
 ```sh
 task ci     # runs go vet, -race unit tests (root + drivers/ds4go), GOOS=js GOARCH=wasm compile checks, build, and headless demos
 task fuzz   # runs bounded fuzz targets in svgpad/svgdoc and cadpad/caddoc
 ```
+
+---
+
+## License
+
+Released under the [MIT License](./LICENSE).
+
+These apps link Nebula, which has a license of its own: AGPL-3.0 with a linking exception, or commercial. MIT covers the code in this repository, not Nebula, so check [Nebula's terms](https://github.com/NimbleTerminal/nebula#license) before you distribute an app or offer it as a hosted service.
+
+Copyright (c) 2026 [Neomantra Corp](https://www.neomantra.com).

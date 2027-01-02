@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 // Package glyphdoc implements the line-oriented Unicode/Braille cell-drawing DSL,
 // incremental JSON/script parser, stroke-by-stroke step debugger, terminal cell
 // post-FX shaders, JetBrains Mono RGBA8 rasterizer, and Fantasy LLM tools for glyphpad.

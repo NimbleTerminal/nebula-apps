@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 // Command svgpad launches an interactive Max/MSP-style Nebula Studio SVG
 // patchbay powered by charm.land/fantasy (local Ollama/Kronk/llama-server small
 // models, hosted OpenAI/Anthropic/Gemini/OpenRouter models, pluggable ds4go, or

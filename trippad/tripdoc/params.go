@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 // Package tripdoc implements WGSL shader assembly, up-to-16 named parameter
 // controls, .trip.json preset compatibility, pure-Go naga validation with
 // line-mapped diagnostics, undo/redo draft state, and Fantasy LLM tools for trippad.

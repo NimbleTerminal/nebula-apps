@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 // Command glyphpad launches an interactive Unicode & Braille glyph art studio
 // and Nebula Studio node-graph patchbay powered by charm.land/fantasy,
 // tuiffects terminal cell shaders, JetBrains Mono rasterization, and ntlayout.
