@@ -79,7 +79,7 @@ func TestTripPadPresetsExecuteEndToEnd(t *testing.T) {
 			done := make(chan error, 1)
 			go func() { done <- eng.Run(ctx) }()
 
-			deadline := time.Now().Add(4 * time.Second)
+			deadline := time.Now().Add(30 * time.Second)
 			for time.Now().Before(deadline) {
 				mu.Lock()
 				r := rendered

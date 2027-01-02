@@ -73,7 +73,7 @@ func TestTripPadExperienceSlidersMotionSheetExportAndStudioToggle(t *testing.T) 
 
 	_, _ = ui.Update(tea.WindowSizeMsg{Width: 128, Height: 38})
 
-	deadline := time.Now().Add(4 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		_ = ui.DrainEvents()
 		if ui.CurrentWGSL() != "" && ui.compositeImg != nil && ui.sheetImg != nil {

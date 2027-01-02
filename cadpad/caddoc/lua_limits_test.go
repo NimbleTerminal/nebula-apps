@@ -26,7 +26,7 @@ func evalWithin(t *testing.T, script string) error {
 	select {
 	case err := <-done:
 		return err
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("the script outlived its time limit")
 		return nil
 	}

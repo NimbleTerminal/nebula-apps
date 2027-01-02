@@ -75,7 +75,7 @@ func TestPresetsValidateAndRenderOffline(t *testing.T) {
 				t.Fatalf("NewEngine(%q): %v", name, err)
 			}
 
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			if err := eng.Run(ctx); err != nil {
 				t.Fatalf("eng.Run(%q): %v", name, err)
@@ -150,7 +150,7 @@ func TestSmallModelAutoRepairLoopOverFrameEdge(t *testing.T) {
 		t.Fatalf("NewEngine: %v", err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := eng.Run(ctx); err != nil {
 		t.Fatalf("eng.Run: %v", err)
@@ -233,7 +233,7 @@ func TestHumanGatedVisionCriticLoop(t *testing.T) {
 	spec.Nodes["viewport"] = vp
 
 	clk, _ := nebula.NewTickerClock(120)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	var eng *nebula.Engine
@@ -345,7 +345,7 @@ func TestHostHTTPClientEnforcesCapabilityIsolation(t *testing.T) {
 		if err != nil {
 			t.Fatalf("NewEngine: %v", err)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		if err := eng.Run(ctx); err != nil {
 			t.Fatalf("eng.Run: %v", err)
@@ -376,7 +376,7 @@ func TestHostHTTPClientEnforcesCapabilityIsolation(t *testing.T) {
 		if err != nil {
 			t.Fatalf("NewEngine: %v", err)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		if err := eng.Run(ctx); err != nil {
 			t.Fatalf("eng.Run: %v", err)

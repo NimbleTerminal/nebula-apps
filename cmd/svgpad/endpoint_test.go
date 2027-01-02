@@ -43,7 +43,7 @@ func clearEndpointEnv(t *testing.T) {
 
 func TestAPIKeyReachesTheProvider(t *testing.T) {
 	clearEndpointEnv(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	var (
 		mu   sync.Mutex

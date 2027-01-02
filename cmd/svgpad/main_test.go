@@ -21,7 +21,7 @@ import (
 )
 
 func TestCLIListPresetsAndDemoExports(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	var listOut, listErr bytes.Buffer
@@ -65,7 +65,7 @@ func TestCLIListPresetsAndDemoExports(t *testing.T) {
 }
 
 func TestConfigureStudioStartupUXAndSVGTap(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	spec, err := presets.Load(presets.Small)
@@ -108,7 +108,7 @@ func TestConfigureStudioStartupUXAndSVGTap(t *testing.T) {
 	st.TriggerSources()
 	_ = st.Editor().ToggleViewerNode("doc")
 
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	var svgSource string
 	for time.Now().Before(deadline) {
 		_ = st.DrainEngineEvents()

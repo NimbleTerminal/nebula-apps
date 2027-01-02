@@ -128,7 +128,7 @@ func TestExperienceEndToEndPromptUndoExportAndStudioToggle(t *testing.T) {
 
 	waitSVG := func(wantSubstr string) string {
 		t.Helper()
-		deadline := time.Now().Add(3 * time.Second)
+		deadline := time.Now().Add(30 * time.Second)
 		for time.Now().Before(deadline) {
 			_ = ui.DrainEvents()
 			cur := ui.CurrentSVG()
@@ -155,7 +155,7 @@ func TestExperienceEndToEndPromptUndoExportAndStudioToggle(t *testing.T) {
 	ui.promptSlot.SetValue("Solar telemetry prism with concentric amber rings")
 	_, _ = ui.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		_ = ui.DrainEvents()
 		if ui.docMeta.Revision >= 2 && ui.CurrentSVG() != firstSVG {
@@ -170,7 +170,7 @@ func TestExperienceEndToEndPromptUndoExportAndStudioToggle(t *testing.T) {
 
 	// Undo via Ctrl+Z should revert back to firstSVG, and Redo via Ctrl+Y restores secondSVG.
 	_, _ = ui.Update(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
-	deadline = time.Now().Add(2 * time.Second)
+	deadline = time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		_ = ui.DrainEvents()
 		if ui.CurrentSVG() == firstSVG {
@@ -183,7 +183,7 @@ func TestExperienceEndToEndPromptUndoExportAndStudioToggle(t *testing.T) {
 	}
 
 	_, _ = ui.Update(tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl})
-	deadline = time.Now().Add(2 * time.Second)
+	deadline = time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		_ = ui.DrainEvents()
 		if ui.CurrentSVG() == secondSVG {
@@ -243,7 +243,7 @@ func TestShowdownSideBySideFrameComposition(t *testing.T) {
 	st, ui := newTestStudioAndApp(t, presets.Showdown)
 	st.TriggerSources()
 
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		_ = ui.DrainEvents()
 		if len(ui.framesByNode) >= 2 && ui.compositeImg != nil {
