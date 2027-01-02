@@ -90,7 +90,7 @@ nodes:
     ui:
       x: 680
       y: 340
-      label: "Motion Critic Gate (Ctrl+K)"
+      label: "Motion Critic Gate (F3)"
   vision:
     type: agent/vision@1
     params:

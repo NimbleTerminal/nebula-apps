@@ -59,7 +59,7 @@ nodes:
     ui:
       x: 980
       y: 340
-      label: "Spatial Critic Gate (Ctrl+K)"
+      label: "Spatial Critic Gate (F3)"
   vision:
     type: agent/vision@1
     params:

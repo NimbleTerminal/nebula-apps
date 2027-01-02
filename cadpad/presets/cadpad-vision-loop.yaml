@@ -79,7 +79,7 @@ nodes:
     ui:
       x: 700
       y: 350
-      label: "Vision Critic Gate (Ctrl+K)"
+      label: "Vision Critic Gate (F3)"
   vision:
     type: agent/vision@1
     params:

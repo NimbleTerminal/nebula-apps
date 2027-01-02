@@ -1293,7 +1293,7 @@ func (m *Model) renderHelpModalSlot(r term.CellRect) string {
 		k.Render("Stage & Artifacts"),
 		d.Render("  F2 / Ctrl+T    Cycle stage: [1:Image] → [2:SVG Source] → [3:Split]"),
 		d.Render("  Ctrl+Z / Y     Undo / Redo validated SVG document snapshots"),
-		d.Render("  Ctrl+K         Toggle Vision Critic Gate (in svgpad-vision-loop)"),
+		d.Render("  F3 / Alt+K     Toggle Vision Critic Gate (in svgpad-vision-loop)"),
 		d.Render("  Ctrl+E         Export <patch>.svg and <patch>.png to current directory"),
 		"",
 		k.Render("Live Nebula Patchbay"),
