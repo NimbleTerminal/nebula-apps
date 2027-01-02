@@ -244,9 +244,9 @@ func (m *promptSlotModel) Focus() tea.Cmd {
 	return nil
 }
 
-func (m *promptSlotModel) Blur()          { m.focused = false }
-func (m *promptSlotModel) Focused() bool  { return m.focused }
-func (m *promptSlotModel) Value() string  { return string(m.runes) }
+func (m *promptSlotModel) Blur()         { m.focused = false }
+func (m *promptSlotModel) Focused() bool { return m.focused }
+func (m *promptSlotModel) Value() string { return string(m.runes) }
 
 func (m *promptSlotModel) SetValue(v string) {
 	clean := strings.ReplaceAll(strings.ReplaceAll(v, "\r", " "), "\n", " ")

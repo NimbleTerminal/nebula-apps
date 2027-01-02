@@ -3,3 +3,8 @@
 *.test
 *.out
 coverage.txt
+/dist/
+/.task/
+.DS_Store
+go.work
+go.work.sum

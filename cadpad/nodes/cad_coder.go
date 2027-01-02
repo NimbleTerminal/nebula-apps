@@ -364,12 +364,12 @@ func (n *cadCoderNode) executeJob(parentCtx context.Context, job cadCoderJob, ou
 	useTools := resolveCADToolsMode(n.mode, resolvedCfg.Model)
 
 	var (
-		draft               *caddoc.Draft
-		tools               []llm.Tool
-		lastStreamedValid   string
-		streamedText        strings.Builder
-		totalUsage          llm.Usage
-		lastFinish          llm.FinishReason
+		draft             *caddoc.Draft
+		tools             []llm.Tool
+		lastStreamedValid string
+		streamedText      strings.Builder
+		totalUsage        llm.Usage
+		lastFinish        llm.FinishReason
 	)
 
 	if useTools {

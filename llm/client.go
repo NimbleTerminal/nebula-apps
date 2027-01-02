@@ -167,10 +167,10 @@ func (c *Client) Stream(ctx context.Context, req Request, h Handlers) error {
 		}
 
 		lastStep := res.Steps[len(res.Steps)-1]
-		if lastStep.Response.FinishReason == fantasy.FinishReasonToolCalls {
+		if lastStep.FinishReason == fantasy.FinishReasonToolCalls {
 			return nil
 		}
-		leaked := extractLeakedToolCalls(lastStep.Response.Content.Text(), c.tools)
+		leaked := extractLeakedToolCalls(lastStep.Content.Text(), c.tools)
 		if len(leaked) == 0 {
 			return nil
 		}

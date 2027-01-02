@@ -386,7 +386,7 @@ func EvaluateLuaWithOptions(ctx context.Context, script string, opts EvalOptions
 		return nil, fmt.Errorf("SDF construction error: %w", sdfErr)
 	}
 	if len(order) == 0 {
-		return nil, fmt.Errorf("Lua script finished without calling sdf.register(name, shape); register at least one 3D part")
+		return nil, fmt.Errorf("the Lua script finished without calling sdf.register(name, shape); register at least one 3D part")
 	}
 
 	parts := make([]*Part, 0, len(order))
@@ -511,8 +511,6 @@ func openSafeLuaLibs(L *lua.LState) {
 		L.SetGlobal(forbidden, lua.LNil)
 	}
 }
-
-var luaErrorLineRE = regexp.MustCompile(`<[^>]+>(?::|\s+line:)(\d+)`)
 
 func installSandboxedRequire(L *lua.LState, lib *Library, overrides map[string]string) {
 	loaded := make(map[string]lua.LValue)
