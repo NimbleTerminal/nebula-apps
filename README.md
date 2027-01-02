@@ -1,10 +1,34 @@
 # nebula-apps
 
+<p>
+    <a href="https://github.com/NimbleTerminal/nebula-apps/tags"><img src="https://img.shields.io/github/tag/NimbleTerminal/nebula-apps.svg" alt="Latest Release"></a>
+    <a href="https://pkg.go.dev/nimbleterminal.dev/nebula-apps"><img src="https://pkg.go.dev/badge/nimbleterminal.dev/nebula-apps.svg" alt="Go Reference"></a>
+    <a href="https://github.com/NimbleTerminal/nebula-apps/actions/workflows/ci.yml"><img src="https://github.com/NimbleTerminal/nebula-apps/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+    <a href="./CODE_OF_CONDUCT.md"><img src="https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg" alt="Code Of Conduct"></a>
+</p>
+
 Interactive agentic patches and creative instruments built on **Nebula** (`nimbleterminal.dev/nebula`), **`ntlayout`** (`nimbleterminal.dev/ntlayout`), **`ntnodegraph`** (`nimbleterminal.dev/ntnodegraph`), **`ntsvg`** (`nimbleterminal.dev/ntsvg`), **`gsdf` (`forge/threads`, `forge/textsdf`)**, and **[`charm.land/fantasy`](https://charm.land)**.
 
 Rather than baking opaque multi-round agent loops into monolithic TUIs, `nebula-apps` decomposes generation, validation, WebGPU WGSL raymarching/shader composition, rasterization, human approval gates, and multimodal critiques into live, inspectable Max/MSP-style Nebula node graphs—supporting **small local models** (`0.6B`–`8B` via Kronk, Ollama, `llama-server`, LM Studio, vLLM), **hosted frontier models** (OpenAI, Anthropic, Google Gemini, OpenRouter), deterministic **`mock` / `--no-engine`** runs, and optional in-process engines (`drivers/ds4go`).
 
 Every app ships with a declarative **`ntlayout` Experience Mode** (like Max/MSP Presentation Mode, with responsive CSS Grid slots, Kitty graphics compositing, interactive 3D/2D viewports, prompt UX, live streaming output, and `?` help) paired with **`Ctrl+G` live switching** directly into the Nebula Studio node-graph patchbay (`--studio` launches straight into the patchbay).
+
+---
+
+## Install
+
+The apps need Go 1.27 or later. Get them from a clone:
+
+```sh
+git clone https://github.com/NimbleTerminal/nebula-apps
+cd nebula-apps
+go run ./cmd/glyphpad --no-engine   # or cadpad, svgpad, trippad: no model or network needed
+```
+
+With [Task](https://taskfile.dev), `task build` puts all four programs in `bin/`.
+
+`go install nimbleterminal.dev/nebula-apps/cmd/...@latest` does not work: Go refuses it for a module with `replace` lines, and this one needs the same forks as Nebula.
 
 ---
 
@@ -93,7 +117,7 @@ go run ./cmd/cadpad --no-engine
 # 2. Small local model via Ollama (tool-free raw Lua SDF + deterministic gopher-lua/gsdf repair loop)
 go run ./cmd/cadpad --preset cadpad-small --provider ollama --model qwen2.5-coder:3b
 
-# 3. Live tool-streaming + 4-view contact-sheet Vision Critic (Ctrl+K toggles critic gate)
+# 3. Live tool-streaming + 4-view contact-sheet Vision Critic (F3 toggles the critic gate)
 go run ./cmd/cadpad --preset cadpad-vision-loop --provider openrouter --model qwen/qwen3-coder --vision-model google/gemini-2.5-flash
 
 # 4. Side-by-side 3D A/B model showdown (orbiting synchronizes both viewports!)
@@ -140,7 +164,7 @@ go run ./cmd/svgpad --no-engine
 # 2. Small local model via Ollama (tool-free raw SVG + deterministic Go oksvg repair loop)
 go run ./cmd/svgpad --preset svgpad-small --provider ollama --model qwen2.5-coder:3b
 
-# 3. Live tool-streaming + human-gated multimodal vision critic (Ctrl+K opens critic gate)
+# 3. Live tool-streaming + human-gated multimodal vision critic (F3 opens the critic gate)
 go run ./cmd/svgpad --preset svgpad-vision-loop --provider openrouter --model qwen/qwen3-coder --vision-model google/gemini-2.5-flash
 
 # 4. Side-by-side A/B model showdown (composited automatically in Experience Mode)
@@ -192,13 +216,26 @@ go run ./cmd/svgpad --demo --no-engine --preset svgpad-small --save-svg out.svg 
 
 ---
 
+## Use as a Library
+
+The `nodes`, `presets`, `app` and `llm` packages are importable. Copy the `replace` lines of [`go.mod`](./go.mod) into yours, since Go doesn't take them from a dependency.
+
+`drivers/ds4go` is a module of its own. To offer it as `--provider ds4go`, build a program that calls `ds4go.Register` with your engine.
+
+---
+
 ## Development
 
-`go.mod` builds against a checkout of [Nebula](https://github.com/NimbleTerminal/nebula) next to this one, at `../nebula`.
+```sh
+task ci     # everything that must pass: format, lint, vulnerabilities, tests (race, js/wasm), builds, demos, fuzzing
+task demo   # draws every preset once, offline
+task fuzz   # fuzzes the SVG validator and the Lua string functions
+```
+
+To work on Nebula at the same time, make a Go workspace with a checkout next to this one. Tasks ignore it.
 
 ```sh
-task ci     # runs go vet, -race unit tests (root + drivers/ds4go), GOOS=js GOARCH=wasm compile checks, build, and headless demos
-task fuzz   # runs bounded fuzz targets in svgpad/svgdoc and cadpad/caddoc
+go work init . ../nebula
 ```
 
 ---
@@ -210,3 +247,6 @@ Released under the [MIT License](./LICENSE).
 These apps link Nebula, which has a license of its own: AGPL-3.0 with a linking exception, or commercial. MIT covers the code in this repository, not Nebula, so check [Nebula's terms](https://github.com/NimbleTerminal/nebula#license) before you distribute an app or offer it as a hosted service.
 
 Copyright (c) 2026 [Neomantra Corp](https://www.neomantra.com).
+
+----
+Made with :heart: and :fire: by the team behind [Nimble Terminal](https://nimbleterminal.com).
