@@ -1,6 +1,13 @@
 # Changelog
 
-Notable changes to `nebula-apps`. `drivers/ds4go` is a module of its own, and is released with the apps under the same version.
+Notable changes to `nebula-apps`. `drivers/ds4go` is a module of its own, and gets a tag of its own when it changes.
+
+## v0.1.1 (2027-01-02)
+
+### Fixed
+- **`glyphpad`:** the picture of `glyphpad-tuiffects` no longer freezes on a machine that needs more than 50 ms to draw one step of the effect. A graph that you saved from it needs `kind: frame` on its edge from `play_gate.event` to `fx.trigger`.
+
+`drivers/ds4go` has not changed and stays at v0.1.0.
 
 ## v0.1.0 (2027-01-02)
 

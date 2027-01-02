@@ -24,6 +24,6 @@ Run `task ci` before you say that a change is done. `cmd/cadpad`'s export test t
 
 ## Releases
 
-- Give `CHANGELOG.md` a section for the version, `## vX.Y.Z (YYYY-MM-DD)`, set that version for `nebula-apps` in `drivers/ds4go/go.mod`, and run `task ci`.
-- Tag the same commit twice: `vX.Y.Z`, and `drivers/ds4go/vX.Y.Z` for the driver. The tags are the whole release, and a pushed tag never moves.
+- Give `CHANGELOG.md` a section for the version, `## vX.Y.Z (YYYY-MM-DD)`, and run `task ci`.
+- Tag the commit `vX.Y.Z`. If `drivers/ds4go` has changed, set that version for `nebula-apps` in its `go.mod` first, and tag the same commit `drivers/ds4go/vX.Y.Z` too. The tags are the whole release, and a pushed tag never moves.
 - Don't commit, push, tag or release unless asked.
