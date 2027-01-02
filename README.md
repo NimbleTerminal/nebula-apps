@@ -196,5 +196,5 @@ go run ./cmd/svgpad --demo --no-engine --preset svgpad-small --save-svg out.svg 
 
 ```sh
 task ci     # runs go vet, -race unit tests (root + drivers/ds4go), GOOS=js GOARCH=wasm compile checks, build, and headless demos
-task fuzz   # runs bounded fuzz targets in svgpad/svgdoc
+task fuzz   # runs bounded fuzz targets in svgpad/svgdoc and cadpad/caddoc
 ```

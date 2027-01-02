@@ -488,6 +488,7 @@ func openSafeLuaLibs(L *lua.LState) {
 		L.Push(L.NewFunction(open))
 		L.Call(0, 0)
 	}
+	limitLuaStrings(L)
 	// Lua 5.3+ compatibility: allow math.atan(y, x) with 2 arguments in addition to 1-arg math.atan(x).
 	if mathTbl, ok := L.GetGlobal("math").(*lua.LTable); ok {
 		mathTbl.RawSetString("atan", L.NewFunction(func(L *lua.LState) int {

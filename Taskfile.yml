@@ -64,9 +64,10 @@ tasks:
       - go run ./cmd/glyphpad --demo --no-engine --preset glyphpad-showdown
 
   fuzz:
-    desc: Run bounded fuzz targets in svgpad/svgdoc
+    desc: Run bounded fuzz targets in svgpad/svgdoc and cadpad/caddoc
     cmds:
       - go test -run='^$' -fuzz='^FuzzExtractAndValidateSVG$' -fuzztime={{.FUZZ_TIME}} ./svgpad/svgdoc
+      - go test -run='^$' -fuzz='^FuzzStringFunctionsAgreeWithGopherLua$' -fuzztime={{.FUZZ_TIME}} ./cadpad/caddoc
 
   ci:
     desc: Run vet, race tests, js/wasm compile gate, build, and headless preset demos
