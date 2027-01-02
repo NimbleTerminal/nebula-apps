@@ -14,6 +14,7 @@ import (
 	"nimbleterminal.dev/nebula"
 	"nimbleterminal.dev/nebula-apps/glyphpad/nodes"
 	"nimbleterminal.dev/nebula-apps/glyphpad/presets"
+	nebulanodes "nimbleterminal.dev/nebula/nodes"
 	nodegraph "nimbleterminal.dev/ntnodegraph"
 )
 
@@ -112,5 +113,47 @@ func TestGlyphPadPresetsExecuteEndToEnd(t *testing.T) {
 				t.Fatal("expected rendered RGBA8 frame")
 			}
 		})
+	}
+}
+
+// slowNode takes longer over an effect than the time between two pulses.
+type slowNode struct{ nebula.InputNode }
+
+func (n slowNode) OnInput(ctx context.Context, inlet string, val nebula.Value, state nebula.InletState, out nebula.Emitter) error {
+	time.Sleep(70 * time.Millisecond)
+	return n.InputNode.OnInput(ctx, inlet, val, state, out)
+}
+
+// On a slow machine the pulses used to pile up, and no frame was ever drawn.
+func TestTuiffectsDrawsWhenItsEffectIsSlow(t *testing.T) {
+	cat := nebulanodes.DefaultCatalog()
+	for _, desc := range nodes.Catalog().Descriptors() {
+		if _, builtin := cat.Lookup(desc.TypeDef.ID); builtin {
+			continue
+		}
+		if create := desc.Factory; desc.TypeDef.ID == nodes.GlyphFXID {
+			desc.Factory = func(init nebula.NodeInit) (nebula.Node, error) {
+				n, err := create(init)
+				if err != nil {
+					return nil, err
+				}
+				return slowNode{n.(nebula.InputNode)}, nil
+			}
+		}
+		cat.MustRegister(desc)
+	}
+	spec, err := presets.Load(presets.Tuiffects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec.Nodes["viewport"].Params["mode"] = "discard"
+	eng, err := nebula.NewEngine(spec, cat, nebula.EngineOptions{StopAfterFirstRender: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	if err := eng.Run(ctx); err != nil || ctx.Err() != nil {
+		t.Fatalf("no frame was drawn: Run: %v, context: %v", err, ctx.Err())
 	}
 }

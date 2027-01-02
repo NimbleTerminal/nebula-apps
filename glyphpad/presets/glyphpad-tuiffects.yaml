@@ -82,5 +82,6 @@ edges:
     to: play_gate.in
   - from: play_gate.event
     to: fx.trigger
+    kind: frame
   - from: fx.frame
     to: viewport.frame
