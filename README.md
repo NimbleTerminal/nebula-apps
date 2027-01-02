@@ -155,6 +155,13 @@ go run ./cmd/svgpad --demo --no-engine --preset svgpad-small --save-svg out.svg 
 
 ---
 
+## Providers, API Keys & Network Access
+
+- Prefer the provider's environment variable (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, …) to `--api-key`. Either way the key stays out of the graph: it is not in a saved patch, in Studio, or in what MCP clients see. An `api_key` that you write into a patch yourself is part of the patch.
+- `--provider` and `--base-url` allow network access to the host they name, and to no other. A patch can carry a `base_url` of its own, and your key goes wherever that points, so a patch from someone else stays blocked until you allow its host with `--cap net:<host>`.
+
+---
+
 ## Package Layout
 
 | Package | Description |
@@ -179,6 +186,7 @@ go run ./cmd/svgpad --demo --no-engine --preset svgpad-small --save-svg out.svg 
 | [`svgpad/nodes`](./svgpad/nodes) | Nebula runtime nodes: `source/prompt@1`, `agent/svg-coder@1`, `transform/svg-doc@1`, `transform/svg-raster@1`, `transform/gate@1` (supporting `frame`, `texture`, `scene`, `svg`, `text`, `json`), and `agent/vision@1`. |
 | [`svgpad/svgdoc`](./svgpad/svgdoc) | Thread-safe SVG draft buffer with undo/redo history, live `OnMutate` streaming hooks, `<think>` / code-fence `<svg>` extraction, strict XML + `oksvg` + `ntsvg` validation with line-numbered repair snippets, pure-Go RGBA8 rasterization, and `svg_*` Fantasy tools. |
 | [`svgpad/presets`](./svgpad/presets) | Embedded Nebula YAML patches: `svgpad-small.yaml`, `svgpad-vision-loop.yaml`, and `svgpad-showdown.yaml`. |
+| [`internal/agent`](./internal/agent) | Connects agent nodes to the provider chosen on the command line: grants its host and hands nodes the API key without putting it in the graph. |
 | [`llm`](./llm) | Multi-provider `charm.land/fantasy` client (`openaicompat`, `kronk`, `ollama`, `llamacpp`, `lmstudio`, `vllm`, `openai`, `anthropic`, `google`, `openrouter`, `mock`) with capability-scoped `*http.Client` injection (`HostServices.HTTPClient()`) and a pluggable `RegisterProvider` registry. |
 | [`drivers/ds4go`](./drivers/ds4go) | Standalone Go submodule adapting local in-process DS4 / GGUF engines (including activation-steering scales) to `fantasy.Provider` + `fantasy.LanguageModel`, keeping C++/CGO weights out of default and `js/wasm` builds. |
 

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"image"
 	"io"
-	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -26,6 +25,7 @@ import (
 	"nimbleterminal.dev/nebula-apps/glyphpad/glyphdoc"
 	"nimbleterminal.dev/nebula-apps/glyphpad/nodes"
 	"nimbleterminal.dev/nebula-apps/glyphpad/presets"
+	"nimbleterminal.dev/nebula-apps/internal/agent"
 	"nimbleterminal.dev/nebula-apps/llm"
 	svgnodes "nimbleterminal.dev/nebula-apps/svgpad/nodes"
 	"nimbleterminal.dev/nebula/mcp"
@@ -120,7 +120,7 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 			fmt.Fprintf(stderr, "glyphpad: invalid --cap %q: %v\n", rawCap, cErr)
 			return 2
 		}
-		ensureCapability(&grants, c)
+		agent.Grant(&grants, c)
 	}
 
 	cat := nodes.Catalog()
@@ -203,13 +203,20 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 		provider:         strings.TrimSpace(*provider),
 		model:            strings.TrimSpace(*model),
 		baseURL:          strings.TrimSpace(*baseURL),
-		apiKey:           strings.TrimSpace(*apiKey),
 		coderMode:        strings.TrimSpace(*coderMode),
 		visionModel:      strings.TrimSpace(*visionModel),
 		prompt:           strings.TrimSpace(*promptOverride),
 		fxMode:           strings.TrimSpace(*fxMode),
 		loadedPresetJSON: loadedPresetJSON,
 	}, &grants)
+
+	if !*noEngine {
+		cat, err = agent.CatalogWithAPIKey(cat, strings.TrimSpace(*apiKey))
+		if err != nil {
+			fmt.Fprintf(stderr, "glyphpad: %v\n", err)
+			return 1
+		}
+	}
 
 	policy := nebula.Policy{
 		Grants:          grants,
@@ -248,7 +255,6 @@ type cliOverrides struct {
 	provider         string
 	model            string
 	baseURL          string
-	apiKey           string
 	coderMode        string
 	visionModel      string
 	prompt           string
@@ -257,7 +263,7 @@ type cliOverrides struct {
 }
 
 func applyCLIOverrides(spec *nodegraph.Spec, ov cliOverrides, grants *[]nodegraph.Capability) (allowPrivate bool) {
-	explicitEndpoint := ov.provider != "" || ov.baseURL != ""
+	endpoint := agent.Endpoint{Provider: ov.provider, BaseURL: ov.baseURL}
 
 	for _, id := range spec.SortedNodeIDs() {
 		ns := spec.Nodes[id]
@@ -295,14 +301,8 @@ func applyCLIOverrides(spec *nodegraph.Spec, ov cliOverrides, grants *[]nodegrap
 				ns.Params["provider"] = "mock"
 				delete(ns.Params, "base_url")
 			} else {
-				if ov.provider != "" {
-					ns.Params["provider"] = ov.provider
-				}
-				if ov.baseURL != "" {
-					ns.Params["base_url"] = ov.baseURL
-				}
-				if ov.apiKey != "" {
-					ns.Params["api_key"] = ov.apiKey
+				if endpoint.Apply(&ns, grants) {
+					allowPrivate = true
 				}
 				if ns.Type == nodes.GlyphCoderID {
 					if ov.model != "" {
@@ -316,52 +316,11 @@ func applyCLIOverrides(spec *nodegraph.Spec, ov cliOverrides, grants *[]nodegrap
 				} else if ov.model != "" {
 					ns.Params["model"] = ov.model
 				}
-
-				if explicitEndpoint {
-					host := llm.TargetHost(llm.Config{
-						Provider: stringParam(ns.Params, "provider"),
-						BaseURL:  stringParam(ns.Params, "base_url"),
-					})
-					if host != "" {
-						if capVal, err := nodegraph.ParseCapability("net:" + host); err == nil {
-							ensureCapability(&ns.Capabilities, capVal)
-							ensureCapability(grants, capVal)
-							if isLoopbackOrPrivateHost(host) {
-								allowPrivate = true
-							}
-						}
-					}
-				}
 			}
 		}
 		spec.Nodes[id] = ns
 	}
 	return allowPrivate
-}
-
-func stringParam(m map[string]any, key string) string {
-	s, _ := m[key].(string)
-	return s
-}
-
-func ensureCapability(list *[]nodegraph.Capability, req nodegraph.Capability) {
-	for _, existing := range *list {
-		if existing.Covers(req) {
-			return
-		}
-	}
-	*list = append(*list, req)
-}
-
-func isLoopbackOrPrivateHost(host string) bool {
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	addr, err := netip.ParseAddr(host)
-	if err != nil {
-		return false
-	}
-	return addr.IsLoopback() || addr.IsPrivate()
 }
 
 type demoExportArgs struct {
