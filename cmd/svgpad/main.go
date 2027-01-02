@@ -314,7 +314,7 @@ func runDemo(
 			demoSpec.Nodes[id] = ns
 		}
 		if ns.Type == nodes.SVGDocID {
-			watched[id] = "svg"
+			watched[id] = "*"
 		}
 	}
 
@@ -331,18 +331,30 @@ func runDemo(
 		diags       []nebula.Diagnostic
 	)
 
+	// Why each document's last version was refused, until a valid one replaces it.
+	problems := make(map[string]string)
+	startsTurn := agent.StartsTurn(demoSpec, cat)
+
 	eng, err := nebula.NewEngine(demoSpec, cat, nebula.EngineOptions{
 		Policy:               policy,
 		Clock:                clk,
-		StopAfterFirstRender: true,
+		StopAfterFirstRender: !startsTurn,
 		Tap: nebula.TapConfig{
 			WatchedNodes: watched,
 		},
 		OnTap: func(ev nebula.OutletTapEvent) {
-			if s, ok := ev.Value.StringVal(); ok {
-				mu.Lock()
+			s, ok := ev.Value.StringVal()
+			if !ok {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			switch ev.Outlet {
+			case "svg":
 				latestSVG = s
-				mu.Unlock()
+				delete(problems, ev.NodeID)
+			case "error":
+				problems[ev.NodeID] = s
 			}
 		},
 		OnRender: func(ev nebula.FrameRenderEvent) {
@@ -365,7 +377,7 @@ func runDemo(
 		return 1
 	}
 
-	if err := eng.Run(ctx); err != nil {
+	if err := agent.RunOnce(ctx, eng); err != nil {
 		fmt.Fprintf(stderr, "svgpad: %v\n", err)
 		return 1
 	}
@@ -380,6 +392,16 @@ func runDemo(
 		for _, d := range errDiags {
 			fmt.Fprintf(stderr, "svgpad [%s] %s: %s (%v)\n", d.Level, d.NodeID, d.Message, d.Err)
 		}
+		return 1
+	}
+	for _, id := range demoSpec.SortedNodeIDs() {
+		if why, bad := problems[id]; bad {
+			fmt.Fprintf(stderr, "svgpad: the model's last drawing is not valid (%s): %s\n", id, why)
+			return 1
+		}
+	}
+	if startsTurn && svgOut == "" {
+		fmt.Fprintln(stderr, "svgpad: the model finished without a drawing")
 		return 1
 	}
 	if frameOut == nil {

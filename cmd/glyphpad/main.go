@@ -378,10 +378,14 @@ func runDemo(
 		diags        []nebula.Diagnostic
 	)
 
+	// Why each document's last version was refused, until a valid one replaces it.
+	problems := make(map[string]string)
+	startsTurn := agent.StartsTurn(demoSpec, cat)
+
 	eng, err := nebula.NewEngine(demoSpec, cat, nebula.EngineOptions{
 		Policy:               policy,
 		Clock:                clk,
-		StopAfterFirstRender: true,
+		StopAfterFirstRender: !startsTurn,
 		Tap: nebula.TapConfig{
 			WatchedNodes: watched,
 			FullResNodes: fullRes,
@@ -393,6 +397,11 @@ func runDemo(
 			case "spec":
 				if s, ok := ev.Value.StringVal(); ok {
 					_ = json.Unmarshal([]byte(s), &latestPreset)
+					delete(problems, ev.NodeID)
+				}
+			case "error":
+				if s, ok := ev.Value.StringVal(); ok {
+					problems[ev.NodeID] = s
 				}
 			case "meta":
 				if raw, ok := ev.Value.JSON(); ok {
@@ -428,7 +437,7 @@ func runDemo(
 		return 1
 	}
 
-	if err := eng.Run(ctx); err != nil {
+	if err := agent.RunOnce(ctx, eng); err != nil {
 		fmt.Fprintf(stderr, "glyphpad: %v\n", err)
 		return 1
 	}
@@ -445,6 +454,16 @@ func runDemo(
 		for _, d := range errDiags {
 			fmt.Fprintf(stderr, "glyphpad [%s] %s: %s (%v)\n", d.Level, d.NodeID, d.Message, d.Err)
 		}
+		return 1
+	}
+	for _, id := range demoSpec.SortedNodeIDs() {
+		if why, bad := problems[id]; bad {
+			fmt.Fprintf(stderr, "glyphpad: the model's last drawing is not valid (%s): %s\n", id, why)
+			return 1
+		}
+	}
+	if startsTurn && strings.TrimSpace(presetOut.Canvas) == "" {
+		fmt.Fprintln(stderr, "glyphpad: the model finished without a drawing")
 		return 1
 	}
 	if frameOut == nil {

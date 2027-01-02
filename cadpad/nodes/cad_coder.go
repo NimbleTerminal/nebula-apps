@@ -16,6 +16,7 @@ import (
 
 	"nimbleterminal.dev/nebula"
 	"nimbleterminal.dev/nebula-apps/cadpad/caddoc"
+	"nimbleterminal.dev/nebula-apps/internal/agent"
 	"nimbleterminal.dev/nebula-apps/llm"
 	nodegraph "nimbleterminal.dev/ntnodegraph"
 )
@@ -324,12 +325,16 @@ func drainCADJobs(ch chan cadCoderJob) {
 }
 
 func (n *cadCoderNode) Run(ctx context.Context, out nebula.Emitter) error {
+	turns := agent.FollowTurns(ctx, func() bool { return len(n.jobsCh) > 0 })
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case job := <-n.jobsCh:
-			if err := n.executeJob(ctx, job, out); err != nil {
+			turns.Begin()
+			err := n.executeJob(ctx, job, out)
+			turns.End(err)
+			if err != nil {
 				if isPolicyViolation(err) {
 					return err
 				}

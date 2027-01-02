@@ -400,10 +400,14 @@ func runDemo(
 		diags       []nebula.Diagnostic
 	)
 
+	// Why each document's last version was refused, until a valid one replaces it.
+	problems := make(map[string]string)
+	startsTurn := agent.StartsTurn(demoSpec, cat)
+
 	eng, err := nebula.NewEngine(demoSpec, cat, nebula.EngineOptions{
 		Policy:               policy,
 		Clock:                clk,
-		StopAfterFirstRender: true,
+		StopAfterFirstRender: !startsTurn,
 		Tap: nebula.TapConfig{
 			WatchedNodes: watched,
 			FullResNodes: fullRes,
@@ -415,6 +419,11 @@ func runDemo(
 			case "lua":
 				if s, ok := ev.Value.StringVal(); ok {
 					latestLua = s
+					delete(problems, ev.NodeID)
+				}
+			case "error":
+				if s, ok := ev.Value.StringVal(); ok {
+					problems[ev.NodeID] = s
 				}
 			case "scene":
 				if scn, ok := ev.Value.Scene(); ok {
@@ -460,7 +469,7 @@ func runDemo(
 		return 1
 	}
 
-	if err := eng.Run(ctx); err != nil {
+	if err := agent.RunOnce(ctx, eng); err != nil {
 		fmt.Fprintf(stderr, "cadpad: %v\n", err)
 		return 1
 	}
@@ -478,6 +487,16 @@ func runDemo(
 		for _, d := range errDiags {
 			fmt.Fprintf(stderr, "cadpad [%s] %s: %s (%v)\n", d.Level, d.NodeID, d.Message, d.Err)
 		}
+		return 1
+	}
+	for _, id := range demoSpec.SortedNodeIDs() {
+		if why, bad := problems[id]; bad {
+			fmt.Fprintf(stderr, "cadpad: the model's last script is not valid (%s): %s\n", id, why)
+			return 1
+		}
+	}
+	if startsTurn && luaOut == "" {
+		fmt.Fprintln(stderr, "cadpad: the model finished without a script")
 		return 1
 	}
 	if frameOut == nil {

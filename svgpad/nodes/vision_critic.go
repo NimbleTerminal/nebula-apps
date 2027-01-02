@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"nimbleterminal.dev/nebula"
+	"nimbleterminal.dev/nebula-apps/internal/agent"
 	"nimbleterminal.dev/nebula-apps/llm"
 	"nimbleterminal.dev/nebula-apps/svgpad/svgdoc"
 	nodegraph "nimbleterminal.dev/ntnodegraph"
@@ -160,12 +161,16 @@ func (n *visionCriticNode) OnInput(_ context.Context, inlet string, val nebula.V
 }
 
 func (n *visionCriticNode) Run(ctx context.Context, out nebula.Emitter) error {
+	turns := agent.FollowTurns(ctx, func() bool { return len(n.jobsCh) > 0 })
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case job := <-n.jobsCh:
-			if err := n.evaluateFrame(ctx, job, out); err != nil {
+			turns.Begin()
+			err := n.evaluateFrame(ctx, job, out)
+			turns.End(err)
+			if err != nil {
 				if isPolicyViolation(err) {
 					return err
 				}
